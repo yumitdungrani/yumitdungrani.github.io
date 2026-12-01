@@ -208,6 +208,11 @@ const ORDER_STATUS = [['pi', 'Proforma sent'], ['production', 'In production'], 
 const ORDER_LABEL = Object.fromEntries(ORDER_STATUS);
 const ORDER_TONE = { pi: 'gold', production: 'accent', ready: 'warn', shipped: 'accent', delivered: 'good', cancelled: '' };
 const ORDER_TRACK = [['pi', 'Proforma'], ['production', 'Production'], ['ready', 'Ready'], ['shipped', 'Shipped'], ['delivered', 'Delivered']];
+// The steps of making an order, ticked as they're done; the shop sees them on its order page.
+const MAKE_STEPS = [['cast', 'Casting'], ['set', 'Stone setting'], ['polish', 'Polishing'], ['hallmark', 'Hallmarking'], ['qc', 'Quality check']];
+const MAKE_LABEL = Object.fromEntries(MAKE_STEPS);
+// Labs whose grading reports a shop can check online
+const CERT_LABS = ['IGI', 'GIA', 'SGL', 'HRD', 'GCAL', 'Other'];
 const PAY_METHODS = [['bank', 'Bank transfer'], ['wise', 'Wise'], ['paypal', 'PayPal'], ['card', 'Card'], ['other', 'Other']];
 const PAY_LABEL = Object.fromEntries(PAY_METHODS);
 // Steps the owner ticks by hand. The rows marked uk only show for UK buyers.
@@ -297,7 +302,7 @@ const stockOf = (s) => { const x = { brands: s.brands || '', lines: s.lines || '
 const VISIT_OUTCOMES = [['interested', 'Interested'], ['samples', 'Wants samples'], ['not_now', 'Not now'], ['no', 'Not interested']];
 const VISIT_LABEL = Object.fromEntries(VISIT_OUTCOMES);
 const VISIT_TEMPLATE = { subject: 'Visiting {{city}} on {{visit_date}}', body: "Hello {{contact}},\n\nI'm {{sender}} from {{company}}. We make jewellery set with lab-grown diamonds in India: {{products}}.\n\nI'll be in {{city}} on {{visit_date}}. Could I stop by {{business}} for 15 minutes around {{visit_time}} to show you a few pieces? If another time suits you better, just reply with it.\n\nBest regards,\n{{sender}}\n{{company}}" };
-const SEGMENTS = [['leads', 'Everyone who replied'], ['open', 'Leads without an order yet'], ['customers', 'Customers who ordered'], ['noreply', 'No reply after the follow-up'], ['all', 'Everyone you have contacted']];
+const SEGMENTS = [['leads', 'Everyone who replied'], ['open', 'Leads without an order yet'], ['customers', 'Customers who ordered'], ['noreply', 'No reply after the follow-up'], ['all', 'Everyone you have contacted'], ['news', 'Shops that asked for new designs']];
 const SEGMENT_LABEL = Object.fromEntries(SEGMENTS);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -485,6 +490,9 @@ function settings() {
     inboxSync: s.inboxSync && typeof s.inboxSync === 'object' ? s.inboxSync : {},
     pricing: { ...DEFAULT_PRICING, ...(s.pricing || {}), rates: { ...DEFAULT_PRICING.rates, ...((s.pricing || {}).rates || {}) } },
     catalogue: { on: false, token: '', page: '', publishedAt: '', count: 0, ...(s.catalogue && typeof s.catalogue === 'object' ? s.catalogue : {}) },
+    signup: { token: '', ...(s.signup && typeof s.signup === 'object' ? s.signup : {}) },
+    news: { snoozeUntil: '', ...(s.news && typeof s.news === 'object' ? s.news : {}) },
+    canva: { on: false, ...(s.canva && typeof s.canva === 'object' ? s.canva : {}) },
     sampleKit: { on: false, designIds: [], price: '', credit: true, ...(s.sampleKit && typeof s.sampleKit === 'object' ? s.sampleKit : {}) },
     launch: s.launch && typeof s.launch === 'object' ? s.launch : {},
     photoClean: s.photoClean !== false,
@@ -1438,12 +1446,17 @@ function hotShops() {
   return allBiz().filter((b) => { const o = opensOf(b); return o && Date.parse(o.last) >= since && !needsReply(b) && !['replied', 'unsubscribed', 'bounced', 'rejected'].includes(b.status) && !(b.lead && b.lead.stage === 'lost') && !(b.followUp && String(b.followUp.at) > o.last); })
     .sort((a, b) => interestOf(b) - interestOf(a) || opensOf(b).last.localeCompare(opensOf(a).last));
 }
+// A shop that asked about the kit on its page after the last kit you logged for it.
+function kitAsked(b) {
+  const k = opensOf(b) && b.opens && b.opens.kit; if (!k || !k.last || !sampleKit()) return false;
+  return !samplesOf(b.id).some((x) => x.kit && String(x.createdAt || x.sentAt || '') >= String(k.last).slice(0, 10));
+}
 function hotItem(b) {
   const c = contactOf(b); const tel = String(c.phone || c.whatsapp || '').replace(/[^\d+]/g, '');
   return `<div class="item"><div class="stack"><div class="title-row"><button class="linkish" data-act="open-biz" data-id="${esc(b.id)}">${esc(b.name)}</button></div>
     <div class="meta"><span>${esc([b.city, b.country].filter(Boolean).join(', '))}</span>${c.person ? `<span>${esc(c.person)}</span>` : ''}${viewedDesigns(b).length ? `<span>Looked at ${esc(listAnd(viewedDesigns(b).slice(0, 3).map((x) => x.name)))}</span>` : ''}</div>
     <div class="tags">${opensChip(b)}${localChip(b)}</div></div>
-    <div class="actions"><button type="button" class="btn small primary" data-act="followup" data-id="${esc(b.id)}">${ico('chat')}Follow up</button>${tel ? `<a class="btn small" href="tel:${esc(tel)}">${ico('phone')}Call</a>` : ''}${moreMenu('hot:' + b.id, `<button class="btn small" data-act="call-new" data-id="${esc(b.id)}">${ico('phone')}Log a call</button>`)}</div></div>`;
+    <div class="actions"><button type="button" class="btn small primary" data-act="followup" data-id="${esc(b.id)}">${ico('chat')}Follow up</button>${kitAsked(b) ? `<button type="button" class="btn small" data-act="sample-new" data-id="${esc(b.id)}" data-val="kit">${ico('gem')}Log the kit sent</button>` : ''}${tel ? `<a class="btn small" href="tel:${esc(tel)}">${ico('phone')}Call</a>` : ''}${moreMenu('hot:' + b.id, `<button class="btn small" data-act="call-new" data-id="${esc(b.id)}">${ico('phone')}Log a call</button>`)}</div></div>`;
 }
 // A short follow-up that names a few designs the shop looked at, without saying how you know.
 function followUpText(b, lang) {
@@ -1684,21 +1697,54 @@ function similarPanel(b) {
 
 /* ---------- quote requests: designs and quantities a shop sent from the online catalogue ---------- */
 const reqItems = (r) => (Array.isArray(r && r.items) ? r.items : []);
-const newRequests = () => [...S.requests.values()].filter((r) => (r.status || 'new') === 'new').sort((a, b) => String(b.at).localeCompare(String(a.at)));
+const newRequests = () => [...S.requests.values()].filter((r) => (r.status || 'new') === 'new' && r.kind !== 'signup').sort((a, b) => String(b.at).localeCompare(String(a.at)));
+const newSignups = () => [...S.requests.values()].filter((r) => (r.status || 'new') === 'new' && r.kind === 'signup').sort((a, b) => String(b.at).localeCompare(String(a.at)));
 function requestSummary(r) { const it = reqItems(r); const pcs = it.reduce((a, x) => a + (Number(x.qty) || 0), 0); return `${it.length} ${it.length === 1 ? 'design' : 'designs'}, ${pcs} ${pcs === 1 ? 'piece' : 'pieces'}`; }
 const reqMetal = (x) => (x.metal && x.metal !== 'shown' ? METAL_SHORT[x.metal] || x.metal : '');
 function requestItem(r) {
   const b = r.businessId ? S.businesses.get(r.businessId) : null; const c = r.contact || {};
   const name = b ? b.name : c.shop || c.name || 'A visitor to your website'; const where = (b ? [b.city, b.country] : [c.city, c.country]).filter(Boolean).join(', ');
   const lines = reqItems(r).map((x) => `${x.qty} × ${x.code || 'design'}${reqMetal(x) ? ` in ${reqMetal(x)}` : ''}`).join(', ');
-  return `<div class="item"><div class="stack"><div class="title-row">${b ? `<button class="linkish" data-act="open-biz" data-id="${esc(b.id)}">${esc(name)}</button>` : `<b>${esc(name)}</b>`}<span class="chip gold">${ico('doc')}Quote request</span></div>
+  const again = r.kind === 'reorder';
+  return `<div class="item"><div class="stack"><div class="title-row">${b ? `<button class="linkish" data-act="open-biz" data-id="${esc(b.id)}">${esc(name)}</button>` : `<b>${esc(name)}</b>`}<span class="chip gold">${ico(again ? 'refresh' : 'doc')}${again ? `Reorder of ${esc(r.number || 'an order')}` : 'Quote request'}</span></div>
     <div class="meta">${where ? `<span>${esc(where)}</span>` : ''}<span>${esc(requestSummary(r))}</span><span>${esc(fmtWhen(r.at))}</span>${!b && c.name && c.shop ? `<span>${esc(c.name)}</span>` : ''}${!b && c.email ? `<span class="mono sel">${esc(c.email)}</span>` : ''}</div>
     <div class="msg">${esc(lines)}</div>${r.note ? `<div class="msg quote">${esc(trunc(r.note, 600))}</div>` : ''}</div>
     <div class="actions"><button class="btn small primary" data-act="req-quote" data-id="${esc(r.id)}">${ico('doc')}Start the quote</button><button class="btn small quiet" data-act="req-done" data-id="${esc(r.id)}">Done</button></div></div>`;
 }
 function requestsSection(id) {
   const list = newRequests(); if (!list.length) return '';
-  return `<section class="section"${id ? ` id="${id}"` : ''}><h2>Quote requests <span class="count">${list.length}</span></h2><p class="hint">Sent from your online catalogue. Start the quote while they're keen; it opens with their designs and quantities.</p><div class="list">${list.map(requestItem).join('')}</div></section>`;
+  return `<section class="section"${id ? ` id="${id}"` : ''}><h2>Quote requests <span class="count">${list.length}</span></h2><p class="hint">Sent from your online catalogue or a shop's own page. Start the quote while they're keen; it opens with their designs and quantities at today's prices.</p><div class="list">${list.map(requestItem).join('')}</div></section>`;
+}
+// Where a sign-up came from: a fair's QR code, or the website form.
+const signupWhere = (r) => (r.signup && r.signup.kind === 'fair' ? `at ${r.signup.name || ((S.campaigns.get(r.campaignId) || {}).fairName) || 'your stand'}` : 'on your website');
+function signupItem(r) {
+  const c = r.contact || {}; const known = c.email ? allBiz().find((x) => emailNow(x) === String(c.email).toLowerCase()) : null;
+  return `<div class="item"><div class="stack"><div class="title-row"><b>${esc(c.shop || c.name || 'A jeweller')}</b><span class="chip gold">${ico('plus')}Signed up ${esc(signupWhere(r))}</span>${r.consent && r.consent.news ? `<span class="chip good">${ico('mail')}Wants the new designs</span>` : ''}${known ? `<button class="chip linkish" data-act="open-biz" data-id="${esc(known.id)}">Already in your shops</button>` : ''}</div>
+    <div class="meta">${c.name && c.shop ? `<span>${esc(c.name)}</span>` : ''}<span>${esc([c.city, c.country].filter(Boolean).join(', '))}</span>${c.email ? `<span class="mono sel">${esc(c.email)}</span>` : ''}${c.phone ? `<span class="mono sel">${esc(c.phone)}</span>` : ''}<span>${esc(fmtWhen(r.at))}</span></div>
+    ${r.note ? `<div class="msg quote">${esc(trunc(r.note, 600))}</div>` : ''}</div>
+    <div class="actions"><button class="btn small primary" data-act="su-add" data-id="${esc(r.id)}">${ico('plus')}Add to my leads</button><button class="btn small quiet" data-act="req-done" data-id="${esc(r.id)}">Not a fit</button></div></div>`;
+}
+function signupsSection(id) {
+  const list = newSignups(); if (!list.length) return '';
+  return `<section class="section"${id ? ` id="${id}"` : ''}><div class="sec-head"><h2>Sign-ups <span class="count">${list.length}</span></h2>${list.length > 1 ? `<button class="btn small" data-act="su-add-all">${ico('plus')}Add all ${list.length} to my leads</button>` : ''}</div><p class="hint">Jewellers who left their details with your QR code or website form and asked for your catalogue and prices. Added to your leads, they wait for your reply with a draft ready.</p><div class="list">${list.map(signupItem).join('')}</div></section>`;
+}
+// A sign-up becomes a shop (in the fair's campaign when it came from a fair) that's waiting for your reply.
+async function signupToLead(r) {
+  const c = r.contact || {}; const email = String(c.email || '').trim().toLowerCase(); const camp = r.campaignId ? S.campaigns.get(r.campaignId) : null;
+  const where = signupWhere(r); const news = r.consent && r.consent.news ? { on: true, at: r.consent.at || r.at || nowIso(), via: 'signup', text: String(r.consent.text || '').slice(0, 400) } : null;
+  let b = email ? allBiz().find((x) => emailNow(x) === email) : null;
+  if (!b) {
+    const id = Data.newId('businesses');
+    const doc = newBiz({ campaignId: camp ? camp.id : '', name: String(c.shop || c.name || 'Jeweller').trim().slice(0, 120), city: String(c.city || '').trim().slice(0, 80), country: String(c.country || '').trim().slice(0, 80), source: 'signup', status: 'replied', metAt: camp ? camp.fairName || '' : '',
+      notes: `Signed up ${where}${r.note ? `: ${String(r.note).slice(0, 600)}` : '.'}`, contact: { person: String(c.name || '').trim().slice(0, 120), email, phone: String(c.phone || '').trim().slice(0, 40), whatsapp: '', website: '', instagram: '', facebook: '', linkedin: '' } });
+    if (news) doc.news = news;
+    if (!(await write(() => Data.set('businesses', id, doc)))) return null;
+    b = S.businesses.get(id);
+  } else if (news) await write(() => updateBiz(b.id, { news }));
+  if (!b) return null;
+  await logReply(b.id, { channel: 'email', text: `Signed up ${where} and asked for your catalogue and wholesale prices.${r.note ? ` They wrote: ${String(r.note).slice(0, 600)}` : ''}`, at: r.at || nowIso(), tag: 'interested' });
+  await write(() => Data.update('requests', r.id, { businessId: b.id, status: 'done', doneAt: nowIso() }));
+  return S.businesses.get(b.id);
 }
 // A request from the catalogue's own link (your website) comes from a shop you may not know yet: it becomes one.
 async function shopFromRequest(r) {
@@ -1723,7 +1769,7 @@ async function quoteFromRequest(r) {
     const desc = d ? localTerms(pcDesc(p), b.country) : String(x.code || 'Design');
     return { desc: same ? desc : `${desc}, made in ${reqMetal(x)} (price to confirm)`, qty: Math.max(1, Number(x.qty) || 1), price: d && same ? calcPrice({ ...p }, rt).fx[cur] || '' : '', ...(d && same ? { designId: d.id } : {}) };
   });
-  S.quoteDraft = { businessId: b.id, currency: cur, incoterm: 'DAP', validUntil: addDays(todayStr(), 14), lines: lines.length ? lines : [{ desc: '', qty: 1, price: '' }], shipping: '', notes: '', usdRate: fxUsd(cur) || '', requestId: r.id, landed: landedDefault(b) };
+  S.quoteDraft = { businessId: b.id, currency: cur, incoterm: 'DAP', validUntil: addDays(todayStr(), 14), lines: lines.length ? lines : [{ desc: '', qty: 1, price: '' }], shipping: '', notes: r.kind === 'reorder' && r.number ? `Reorder of ${r.number}${r.note ? `: ${String(r.note).slice(0, 300)}` : '.'}` : '', usdRate: fxUsd(cur) || '', requestId: r.id, landed: landedDefault(b) };
   if (lines.some((l) => !l.price)) toast('Some lines have no price yet: fill them in before you send the quote.');
   openLayer({ kind: 'quote', businessId: b.id });
 }
@@ -1833,11 +1879,12 @@ const trackUrl = (x) => (TRACK_URL[x.courier] && x.tracking ? TRACK_URL[x.courie
 function seasonWindow(x) { return { from: addDays(x.date, -PITCH_FROM), to: addDays(x.date, -PITCH_TO) }; }
 function seasonPhase(x, today) { today = today || todayStr(); const w = seasonWindow(x); if (today > x.date) return 'past'; if (today < w.from) return 'soon'; if (today <= w.to) return 'now'; return 'late'; }
 function audienceList(a) {
-  let list = focusBiz().filter((b) => !['unsubscribed', 'bounced'].includes(b.status) && !isSuppressed(contactOf(b).email));
+  let list = (a.segment === 'news' ? allBiz() : focusBiz()).filter((b) => !['unsubscribed', 'bounced'].includes(b.status) && !isSuppressed(contactOf(b).email));
   if (a.segment === 'leads') list = list.filter((b) => b.lead && b.lead.stage !== 'lost');
   else if (a.segment === 'open') list = list.filter((b) => b.lead && !b.lead.firstOrderAt && b.lead.stage !== 'lost');
   else if (a.segment === 'customers') list = list.filter((b) => b.lead && b.lead.firstOrderAt);
   else if (a.segment === 'noreply') list = list.filter((b) => b.status === 'closed' && !inbound(b).length);
+  else if (a.segment === 'news') list = list.filter((b) => b.news && b.news.on);
   else list = list.filter(contacted);
   if (a.countries && a.countries.length) list = list.filter((b) => a.countries.includes(b.country));
   if (a.channel === 'whatsapp') list = list.filter((b) => b.waOptIn && (contactOf(b).whatsapp || contactOf(b).phone));
@@ -1846,12 +1893,37 @@ function audienceList(a) {
 }
 function broadcastExtra(bc) {
   const x = SEASONS.find((y) => y.key === bc.season);
-  return { season: x ? x.name : '[season]', season_date: x ? fmtDate(x.date) : '[date]', ...(bc.fairName ? { fair: bc.fairName, booth: bc.booth || '[booth]', fair_dates: bc.fairDates || '[fair dates]' } : {}) };
+  return { season: x ? x.name : '[season]', season_date: x ? fmtDate(x.date) : '[date]', ...(bc.fairName ? { fair: bc.fairName, booth: bc.booth || '[booth]', fair_dates: bc.fairDates || '[fair dates]' } : {}), new_designs: newDesignsText(bc) };
 }
 function broadcastText(bc, b) {
   const extra = broadcastExtra(bc);
   if (bc.channel === 'whatsapp') return { body: fill(bc.body, b, extra) };
-  return { subject: fill(bc.subject, b, extra), body: `${fill(bc.body, b, extra)}\n\n--\n${emailFooter()}` };
+  return { subject: fill(bc.subject, b, extra), body: `${fill(bc.body, b, extra)}\n\n--\n${bc.kind === 'news' ? `${NEWS_FOOTER}\n` : ''}${emailFooter()}` };
+}
+// The designs in a new-designs email, one line each, the way the app describes them.
+function newDesignsText(bc) {
+  const list = (bc.designIds || []).map((id) => S.prices.get(id)).filter(Boolean);
+  return list.length ? list.map((d) => `- ${designName(d)}: ${pcDesc({ ...(d.inputs || {}), code: '' })}`).join('\n') : '[new designs]';
+}
+const NEWS_FOOTER = 'You get this because you asked for our new designs once a month. To stop, reply "stop" or turn it off on your page.';
+// Shops that said yes to the monthly new designs, the designs added since the last email, and whether one is due.
+function newsPlan() {
+  const st = settings(); const today = todayStr();
+  const shops = audienceList({ segment: 'news', countries: [], channel: 'email' });
+  const last = [...S.broadcasts.values()].filter((bc) => bc.kind === 'news').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
+  const since = last ? String(last.createdAt) : addDays(today, -31);
+  const designs = designList().filter((d) => !d.hidden && !d.isExample && String(d.createdAt || '') > since);
+  const gap = last ? daysBetween(String(last.createdAt).slice(0, 10), today) : 99;
+  const due = !!shops.length && !!designs.length && gap >= 28 && !(st.news.snoozeUntil && st.news.snoozeUntil > today);
+  return { shops, designs, last, due };
+}
+function newsSection(p) {
+  if (!p.due) return '';
+  const names = p.designs.slice(0, 6).map((d) => designName(d));
+  return `<section class="section" id="sec-news"><h2>Monthly new designs</h2><div class="list"><div class="item"><div class="stack"><div class="title-row"><b>${p.designs.length} new ${p.designs.length === 1 ? 'design' : 'designs'} for ${p.shops.length} ${p.shops.length === 1 ? 'shop' : 'shops'}</b><span class="chip gold">${ico('mail')}Once a month</span></div>
+    <div class="meta"><span>${esc(listAnd(p.designs.length > 6 ? [...names, `${p.designs.length - 6} more`] : names))}</span><span>${p.last ? `last one ${esc(fmtDay(String(p.last.createdAt).slice(0, 10)))}` : 'the first one'}</span></div>
+    <p class="hint" style="margin:0">These shops asked for your new designs by email. The app writes it with each shop's own link; you check it and send.</p></div>
+    <div class="actions"><button type="button" class="btn small primary" data-act="news-make">${ico('mail')}Write this month's email</button><button type="button" class="btn small quiet" data-act="news-later">Next week</button></div></div></div></section>`;
 }
 function bcStats(bc) {
   const recs = (bc.recipients || []).filter((r) => S.businesses.get(r.id));
@@ -1865,7 +1937,9 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const round4 = (n) => Math.round((Number(n) || 0) * 10000) / 10000;
 const ordersOf = (bid) => [...S.orders.values()].filter((o) => o.businessId === bid).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 const orderSubtotal = (o) => round2((o.lines || []).reduce((a, l) => a + (Number(l.qty) || 0) * (Number(l.price) || 0), 0));
-const orderTaxable = (o) => round2(Math.max(0, orderSubtotal(o) + (Number(o.shipping) || 0) - (Number(o.discount) || 0)));
+// The price of a sample kit, taken off the shop's first order when the kit came with that promise.
+const orderCredit = (o) => round2(Math.max(0, Number((o && o.kitCredit && o.kitCredit.amount) || 0)));
+const orderTaxable = (o) => round2(Math.max(0, orderSubtotal(o) + (Number(o.shipping) || 0) - (Number(o.discount) || 0) - orderCredit(o)));
 const orderGst = (o) => { if (!gstOn(o)) return 0; const t = orderTaxable(o), pc = Number(o.gst.pct); return o.gst.kind === 'local' ? round2(2 * round2((t * pc) / 200)) : round2((t * pc) / 100); };
 // An order for a shop in India, in rupees, carries GST.
 const draftGst = (d) => { const by = d.buyer || {}; const b = S.businesses.get(d.businessId); return d.currency === 'INR' && inIndia(by.country || (b && b.country) || '') ? { pct: GST_JEWELLERY, kind: gstFor(by, b).kind } : null; };
@@ -1910,10 +1984,26 @@ function fxUsd(cur) {
 }
 function whereFrom(notes) { const m = String(notes || '').match(/^Where:\s*(.+)$/m); return m ? m[1].trim() : ''; }
 function buyerSnapshot(b) { const c = b ? contactOf(b) : {}; return { name: b ? b.name : '', person: c.person || '', email: c.email || '', phone: c.phone || '', address: b ? whereFrom(b.notes) : '', country: b ? b.country || '' : '', vat: '' }; }
+// One currency into another through the rupee rates saved on the Prices page; 0 when a rate is missing.
+function convertMoney(amount, from, to) {
+  const n = Number(amount) || 0; if (!n || from === to) return round2(n);
+  const r = settings().pricing.rates || {}; const of = (c) => (c === 'INR' ? 1 : Number(r[c]) || 0);
+  return of(from) && of(to) ? round2((n * of(from)) / of(to)) : 0;
+}
+// A kit sent with "taken off your first order" whose credit hasn't been used yet.
+function openKitCredit(b) {
+  if (!b) return null;
+  return samplesOf(b.id).find((x) => x.kit && x.credit && Number(x.price) > 0 && !x.creditUsedOn && x.status !== 'returned') || null;
+}
+function kitCreditFor(b, currency) {
+  const x = openKitCredit(b); if (!x) return null;
+  const amount = convertMoney(x.price, x.priceCur || 'GBP', currency);
+  return amount > 0 ? { sampleId: x.id, amount, sentAt: x.sentAt } : null;
+}
 function newOrderDraft(b) {
   const t = settings().trade; const today = todayStr(); const last = b ? ordersOf(b.id)[0] : null;
   const currency = (last && last.currency) || currencyFor(b ? b.country : '');
-  return {
+  return { kitCredit: kitCreditFor(b, currency),
     businessId: b ? b.id : '', buyer: last ? { ...buyerSnapshot(b), ...clone(last.buyer || {}) } : buyerSnapshot(b), currency, incoterm: 'DAP', place: b ? b.city || '' : '', port: t.port || DEFAULT_TRADE.port,
     lines: [{ desc: '', hs: '', qty: 1, price: '' }], shipping: '', discount: '', advancePct: 50, piDate: today, validUntil: addDays(today, 15), advanceDueAt: addDays(today, 7), readyBy: '', balanceDueAt: '',
     terms: t.paymentTerms || DEFAULT_TRADE.paymentTerms, notes: '', usdRate: fxUsd(currency) || '',
@@ -1955,7 +2045,7 @@ async function countOrderRevenue(o) {
 function clearForm(...prefixes) { for (const k of Object.keys(S.form)) if (prefixes.some((p) => k.startsWith(p))) delete S.form[k]; }
 async function saveOrderDraft() {
   const d = S.orderDraft; if (!d) return;
-  const lines = (d.lines || []).map((l) => ({ desc: String(l.desc || '').trim(), hs: String(l.hs || '').trim() || hsFor(l.desc), qty: Math.max(0, Number(l.qty) || 0), price: Math.max(0, Number(l.price) || 0), ...(l.designId ? { designId: l.designId } : {}) })).filter((l) => l.desc || l.price);
+  const lines = (d.lines || []).map((l) => ({ desc: String(l.desc || '').trim(), hs: String(l.hs || '').trim() || hsFor(l.desc), qty: Math.max(0, Number(l.qty) || 0), price: Math.max(0, Number(l.price) || 0), ...(l.designId ? { designId: l.designId } : {}), ...(Array.isArray(l.certs) && l.certs.length ? { certs: l.certs } : {}) })).filter((l) => l.desc || l.price);
   const buyer = Object.fromEntries(['name', 'person', 'email', 'phone', 'address', 'country', 'vat', 'gstin', 'state'].map((k) => [k, String((d.buyer || {})[k] || '').trim()]));
   buyer.gstin = buyer.gstin.toUpperCase();
   if (!buyer.name) { toast(d.businessId ? 'Add the buyer name.' : 'Choose the buyer first.'); return; }
@@ -1967,12 +2057,16 @@ async function saveOrderDraft() {
     piDate: d.piDate || todayStr(), validUntil: d.validUntil || '', advanceDueAt: d.advanceDueAt || '', readyBy: d.readyBy || '', balanceDueAt: d.balanceDueAt || '',
     terms: String(d.terms || '').trim(), notes: String(d.notes || '').trim(), usdRate: d.currency === 'USD' ? 1 : Number(d.usdRate) || 0,
     status: base.status || 'pi', statusAt: base.statusAt || { pi: nowIso() }, payments: base.payments || [], checks: base.checks || {}, fromAccepted: base.fromAccepted ?? !!d.fromAccepted, gst: draftGst({ ...d, buyer }),
+    kitCredit: d.kitCredit && d.kitCredit.sampleId && Number(d.kitCredit.amount) > 0 ? { sampleId: d.kitCredit.sampleId, amount: round2(Number(d.kitCredit.amount)) } : null,
     createdAt: base.createdAt || nowIso(), updatedAt: nowIso(), isExample: false,
   };
   Object.assign(doc, orderSums(doc));
   const oid = d.id || Data.newId('orders');
   if (!(await write(() => Data.set('orders', oid, doc)))) return;
   if (doc.businessId && S.businesses.get(doc.businessId)) await ensureLead(doc.businessId, 'quoted');
+  const was = base.kitCredit && base.kitCredit.sampleId; const now = doc.kitCredit && doc.kitCredit.sampleId;
+  if (was && was !== now && S.samples.get(was)) await write(() => Data.update('samples', was, { creditUsedOn: '', updatedAt: nowIso() }));
+  if (now && S.samples.get(now) && S.samples.get(now).creditUsedOn !== oid) await write(() => Data.update('samples', now, { creditUsedOn: oid, status: 'ordered', updatedAt: nowIso() }));
   const prev = S.layer && S.layer.back; const back = prev && prev.kind === 'order' ? prev.back : prev;
   S.orderDraft = null; clearForm('pm.', 'pay.', 'ship.', 'ex.'); S.ui.orderPanel = d.id ? '' : 'mail';
   S.layer = back ? { kind: 'order', id: oid, back } : { kind: 'order', id: oid }; render();
@@ -2204,7 +2298,7 @@ function piPdf(o) {
   const total = orderTotal(o), adv = orderAdvance(o);
   const sums = [['Subtotal', orderSubtotal(o)]];
   if (Number(o.shipping)) sums.push(['Shipping and insurance', Number(o.shipping)]);
-  if (Number(o.discount)) sums.push(['Discount', -Number(o.discount)]);
+  if (Number(o.discount)) sums.push(['Discount', -Number(o.discount)]); if (orderCredit(o)) sums.push(['Sample kit credit', -orderCredit(o)]);
   if (gstOn(o)) { const g = orderGst(o), half = round2(g / 2); if (o.gst.kind === 'local') sums.push([`CGST ${pdfN(o.gst.pct / 2)}%`, half], [`SGST ${pdfN(o.gst.pct / 2)}%`, round2(g - half)]); else sums.push([`IGST ${pdfN(o.gst.pct)}%`, g]); }
   room(sums.length * 15 + 90, false);
   y += 18; const TX = R - 236;
@@ -2336,9 +2430,11 @@ function taxInvoicePdf(o) {
   const room = (h, withHead) => { if (y + h > BOTTOM) { top(false); if (withHead) thead(); } };
   thead();
   (o.lines || []).forEach((l, i) => {
-    const desc = pdfWrap(l.desc || 'Item', 'R', 8.8, COLS[1].w - 10); const h = desc.length * 11 + 10; room(h, true); const ty = y + 13.5; const xl = x.lines[i] || {};
+    const desc = pdfWrap(l.desc || 'Item', 'R', 8.8, COLS[1].w - 10); const rep = (l.certs || []).length ? pdfWrap(`Reports: ${certsText(l.certs)}`, 'R', 7.8, COLS[1].w - 10) : [];
+    const h = (desc.length + rep.length) * 11 + 10; room(h, true); const ty = y + 13.5; const xl = x.lines[i] || {};
     pdf.text(xs[0] + 5, ty, String(i + 1), { size: 8.8, color: MUTED });
     desc.forEach((ln, k) => pdf.text(xs[1] + 5, ty + k * 11, ln, { size: 8.8, color: INK }));
+    rep.forEach((ln, k) => pdf.text(xs[1] + 5, ty + (desc.length + k) * 11, ln, { size: 7.8, color: MUTED }));
     pdf.text(xs[2] + 5, ty, hsnOf(l), { size: 8.8, color: INK });
     pdf.text(xs[3] + COLS[3].w - 5, ty, String(Number(l.qty) || 0), { size: 8.8, color: INK, align: 'right' });
     pdf.text(xs[4] + COLS[4].w - 5, ty, Number(xl.net) ? String(round2(Number(xl.net) * 1000) / 1000) : '', { size: 8.8, color: INK, align: 'right' });
@@ -2350,7 +2446,7 @@ function taxInvoicePdf(o) {
   const taxable = orderTaxable(o); const g = orderGst({ ...o, currency: 'INR', gst: { pct, kind: local ? 'local' : 'igst' } }); const half = round2(g / 2);
   const sums = [['Goods', orderSubtotal(o)]];
   if (Number(o.shipping)) sums.push(['Shipping and insurance', Number(o.shipping)]);
-  if (Number(o.discount)) sums.push(['Discount', -Number(o.discount)]);
+  if (Number(o.discount)) sums.push(['Discount', -Number(o.discount)]); if (orderCredit(o)) sums.push(['Sample kit credit', -orderCredit(o)]);
   sums.push(['Taxable value', taxable]);
   if (local) sums.push([`CGST ${pdfN(pct / 2)}%`, half], [`SGST ${pdfN(pct / 2)}%`, round2(g - half)]); else sums.push([`IGST ${pdfN(pct)}%`, g]);
   room(sums.length * 15 + 70, false);
@@ -2464,11 +2560,13 @@ function exportPdf(o, kind) {
   lines.forEach((l, i) => {
     const desc = pdfWrap(localTerms(l.desc || 'Item', UK), 'R', 9, COLS[1].w - 12);
     const sub = ci && ct(i) ? `Laboratory-grown diamonds, ${ct(i).toFixed(2)} ct` : '';
-    const h = (desc.length + (sub ? 1 : 0)) * 11.5 + 10; room(h, true);
+    const rep = (l.certs || []).length ? pdfWrap(`Grading reports: ${certsText(l.certs)}`, 'R', 8.2, COLS[1].w - 12) : [];
+    const h = (desc.length + (sub ? 1 : 0) + rep.length) * 11.5 + 10; room(h, true);
     const ty = y + 13.5;
     pdf.text(xs[0] + 6, ty, String(i + 1), { size: 9, color: MUTED });
     desc.forEach((ln, k) => pdf.text(xs[1] + 6, ty + k * 11.5, ln, { size: 9, color: INK }));
     if (sub) pdf.text(xs[1] + 6, ty + desc.length * 11.5, pdfFit(sub, 'R', 8.2, COLS[1].w - 12), { size: 8.2, color: MUTED });
+    rep.forEach((ln, k) => pdf.text(xs[1] + 6, ty + (desc.length + (sub ? 1 : 0) + k) * 11.5, ln, { size: 8.2, color: MUTED }));
     pdf.text(xs[2] + 6, ty, l.hs || '', { size: 9, color: INK });
     right(3, ty, String(Number(l.qty) || 0));
     right(4, ty, w(i) ? w(i).toFixed(2) : '-');
@@ -2480,7 +2578,7 @@ function exportPdf(o, kind) {
   { const ty = y + 14; pdf.text(xs[1] + 6, ty, 'Total', { f: 'B', size: 9, color: INK }); right(3, ty, String(pcs), { f: 'B' }); right(4, ty, net ? net.toFixed(2) : '-', { f: 'B' }); if (!ci) right(5, ty, carats ? carats.toFixed(2) : '-', { f: 'B' }); y += 22; pdf.line(M, y, R, y, { color: GOLD, w: 0.7 }); }
   if (ci) {
     const total = orderTotal(o); const sums = [['Value of goods', orderSubtotal(o)]];
-    if (Number(o.discount)) sums.push(['Discount', -Number(o.discount)]);
+    if (Number(o.discount)) sums.push(['Discount', -Number(o.discount)]); if (orderCredit(o)) sums.push(['Sample kit credit', -orderCredit(o)]);
     if (Number(o.shipping)) sums.push(['Freight and insurance', Number(o.shipping)]);
     room(sums.length * 15 + 70, false);
     y += 18; const TX = R - 236;
@@ -3837,7 +3935,7 @@ function todayData() {
   const bcs = [...S.broadcasts.values()].map((bc) => ({ bc, left: bcStats(bc).left })).filter((x) => x.left).sort((a, b) => String(b.bc.createdAt).localeCompare(String(a.bc.createdAt)));
   const mine = new Set((f.country ? [f.country] : bs.map((b) => b.country)).filter(Boolean));
   const pitch = SEASONS.filter((x) => seasonPhase(x) === 'now' && (!mine.size || x.countries.some((c) => mine.has(c))));
-  return { emails, tasks, waiting, reminders, meetings, samples, retry, bcs, pitch, orders: orderTodos(), hot: hotShops(), requests: newRequests(), brake, held, answers: shopAnswers(), drift: driftList(), salesDue: salesDue() };
+  return { emails, tasks, waiting, reminders, meetings, samples, retry, bcs, pitch, orders: orderTodos(), hot: hotShops(), requests: newRequests(), signups: newSignups(), news: newsPlan(), brake, held, answers: shopAnswers(), drift: driftList(), salesDue: salesDue() };
 }
 // What shops did on their own pages that you haven't seen yet: a quote accepted, a CAD drawing answered, what sold.
 function shopAnswers() {
@@ -3904,6 +4002,8 @@ function helloCard(t) {
     ${row('chat', 'Replies waiting', w ? `<span class="hot">${w}</span>` : '0', w ? 'sec-replies' : '')}
     ${row('mail', 'To send today', send ? `${t.emails.length} ${t.emails.length === 1 ? 'email' : 'emails'}, ${t.tasks.length} ${t.tasks.length === 1 ? 'task' : 'tasks'}` : 'nothing', t.emails.length ? 'sec-emails' : t.tasks.length ? 'sec-tasks' : '')}
     ${t.requests.length ? row('doc', 'Quote requests', `<span class="hot">${t.requests.length}</span>`, 'sec-requests') : ''}
+    ${t.signups.length ? row('plus', 'Sign-ups', `<span class="hot">${t.signups.length}</span>`, 'sec-signups') : ''}
+    ${t.news.due ? row('mail', 'New designs email', `${t.news.designs.length} new for ${t.news.shops.length} ${t.news.shops.length === 1 ? 'shop' : 'shops'}`, 'sec-news') : ''}
     ${t.answers.length ? row('check', "Shops' answers", `<span class="hot">${t.answers.length}</span>`, 'sec-answers') : ''}
     ${t.hot.length ? row('spark', 'Opened your catalogue', `<span class="hot">${t.hot.length}</span>`, 'sec-hot') : ''}
     ${t.drift.length ? row('trend', 'Gold has moved', `${t.drift.length} ${t.drift.length === 1 ? 'quote' : 'quotes'} to check`, 'sec-drift') : ''}
@@ -3947,7 +4047,7 @@ function todayView() {
   const retrySpan = Math.max(0, ...stepsFor('retry').map((x) => Number(x.day) || 0));
   const pitchNames = [...new Set(t.pitch.map((x) => x.name))];
   const visitsToday = tripsList().some((tr) => (tr.stops || []).some((st) => tripDay(tr.startDate, st.day) === todayStr()));
-  const quiet = !gmailOn() && !visitsToday && ![t.waiting, t.tasks, t.emails, t.orders, t.bcs, t.samples, t.reminders, t.meetings, t.retry, t.hot, t.requests, t.answers, t.drift, t.salesDue].some((x) => x.length);
+  const quiet = !gmailOn() && !visitsToday && !t.news.due && ![t.waiting, t.tasks, t.emails, t.orders, t.bcs, t.samples, t.reminders, t.meetings, t.retry, t.hot, t.requests, t.signups, t.answers, t.drift, t.salesDue].some((x) => x.length);
   return `
   ${helloCard(t)}
   ${researchBanner()}
@@ -3960,12 +4060,14 @@ function todayView() {
     ${t.waiting.length ? `<div class="list">${t.waiting.map(waitingItem).join('')}</div>` : emptyBox(gmailOn() ? 'No replies waiting. Replies from Gmail land here by themselves, and the app reminds you until you answer.' : 'No replies waiting. When a buyer answers, log it with <b>Log a reply</b> and the app reminds you until you respond.')}
   </section>` : ''}
   ${requestsSection('sec-requests')}
+  ${signupsSection('sec-signups')}
   ${t.answers.length ? `<section class="section" id="sec-answers"><h2>From your shops' pages <span class="count">${t.answers.length}</span></h2><div class="list">${t.answers.map(answerItem).join('')}</div></section>` : ''}
   ${t.drift.length ? `<section class="section" id="sec-drift"><h2>Gold has moved <span class="count">${t.drift.length}</span></h2><p class="hint">These were quoted at older gold and exchange rates; today's would cost the shop ${driftLimit()}% or more extra. Re-quote, or keep the price.</p><div class="list">${t.drift.map(driftItem).join('')}</div></section>` : ''}
   ${t.hot.length ? `<section class="section" id="sec-hot"><h2>Interested shops <span class="count">${t.hot.length}</span></h2><p class="hint">They opened your catalogue or prices this week. The keenest come first: price-list opens, designs looked at and the sample kit count most. Follow up while you're on their mind.</p><div class="list">${t.hot.map(hotItem).join('')}</div></section>` : ''}
   ${t.meetings.length ? `<section class="section" id="sec-meetings"><h2>Meetings today <span class="count">${t.meetings.length}</span></h2><div class="list">${t.meetings.map(meetingItem).join('')}</div></section>` : ''}
   ${t.reminders.length ? `<section class="section" id="sec-reminders"><h2>Reminders <span class="count">${t.reminders.length}</span></h2><div class="list">${t.reminders.map(reminderItem).join('')}</div></section>` : ''}
   ${t.orders.length ? `<section class="section"><h2>Orders <span class="count">${t.orders.length}</span></h2><div class="list">${t.orders.map(({ o, t: td }) => orderItem(o, td)).join('')}</div></section>` : ''}
+  ${newsSection(t.news)}
   ${t.salesDue.length ? `<section class="section" id="sec-sales"><h2>Ask what sold <span class="count">${t.salesDue.length}</span></h2><div class="list">${t.salesDue.map(salesDueItem).join('')}</div></section>` : ''}
   ${t.tasks.length ? `<section class="section" id="sec-tasks"><h2>Your tasks <span class="count">${t.tasks.length}</span></h2>
     <div class="list">${t.tasks.map(taskItem).join('')}</div>
@@ -4128,6 +4230,7 @@ function cityView(id) {
     <div class="step ${ph.key === 'done' ? 'on' : ''}"><div class="k">Replies</div><div class="v">${n.replied}</div><div class="sub">${n.orders} ordered</div></div>
   </div>
   ${isFair && String(c.startDate || '') >= todayStr() ? `<div class="banner plain">${ico('megaphone')}<p><b>Before the fair:</b> invite the buyers you already know to ${c.role === 'exhibiting' ? 'visit your booth' : 'meet you there'}. <button class="btn small" data-act="bc-new" data-fair="${esc(c.id)}">Write the invitation</button></p></div>` : ''}
+  ${isFair ? fairSignupSection(c) : ''}
   ${findOpen ? (isFair ? fairPanel(c) : findPanel(c)) : ''}
   <section class="section">
     <div class="sec-head"><h2>${isFair ? `Contacts from ${esc(title)}` : `Buyers in ${esc(c.city)}`} <span class="count">${list.length}</span></h2>${seg('city', S.filters.city.tab, CITY_TABS)}</div>
@@ -4608,7 +4711,7 @@ function calendarView() {
     ${bcs.length ? `<div class="list">${bcs.map(bcListItem).join('')}</div>` : emptyBox('A broadcast sends one message to many buyers you already know: a seasonal offer, new designs, or an invitation to meet at a fair.', `<button class="btn" data-act="bc-new">${ico('megaphone')}New broadcast</button>`)}
   </section>
   <section class="section"><div class="sec-head"><h2>Social post ideas <span class="count">${allPosts.filter((p) => p.status !== 'posted').length}</span></h2>${seg('posts', S.filters.posts, [['idea', 'To post'], ['posted', 'Posted']])}</div>
-    ${posts.length ? `<div class="list">${posts.map(postItem).join('')}</div>` : emptyBox(S.filters.posts === 'posted' ? 'Nothing marked as posted yet.' : aiAvailable() ? 'Choose <b>Post ideas</b> on a season: Claude writes posts for your Instagram, LinkedIn and Facebook pages that speak to retailers planning stock.' : (onPhone() ? 'Post ideas need Claude. Ask Claude in chat for posts for this season.' : 'Post ideas from Claude work when this page runs inside Claude.'))}
+    ${posts.length ? `<div class="list">${posts.map(postItem).join('')}</div>` : emptyBox(S.filters.posts === 'posted' ? 'Nothing marked as posted yet.' : designList().length ? 'Make a post from any design: in Designs, open its menu and choose <b>Instagram post</b>.' : aiAvailable() ? 'Choose <b>Post ideas</b> on a season: Claude writes posts for your Instagram, LinkedIn and Facebook pages that speak to retailers planning stock.' : (onPhone() ? 'Post ideas need Claude. Ask Claude in chat for posts for this season.' : 'Post ideas from Claude work when this page runs inside Claude.'))}
   </section>
   <section class="section"><h2>Coming up</h2>
     ${shownKeys.map((k) => { const [y, m] = k.split('-').map(Number); return `<div class="month"><h3>${MONTHS_LONG[m - 1]} ${y}</h3><div class="list">${months.get(k).sort((a, b) => a.date.localeCompare(b.date)).map((it) => it.html).join('')}</div></div>`; }).join('') || emptyBox('Nothing in the next 12 months for this country.')}
@@ -4646,9 +4749,10 @@ function bcListItem(bc) {
 function postItem(p) {
   const x = SEASONS.find((y) => y.key === p.season); const issues = complianceIssues(p.caption, '');
   const ch = p.platform === 'LinkedIn' ? 'linkedin' : p.platform === 'Facebook' ? 'facebook' : 'instagram';
-  return `<div class="item"><div class="stack"><div class="title-row">${chLabel(ch)}${x ? `<span class="chip">${esc(x.name)}</span>` : ''}${p.status === 'posted' ? `<span class="chip good">Posted ${esc(fmtDay(String(p.postedAt || '').slice(0, 10)))}</span>` : ''}${exChip(p)}</div>
-    <div class="msg" style="max-height:none">${esc(p.caption)}</div>${(p.hashtags || []).length ? `<div class="sub">${esc(p.hashtags.map((h) => '#' + h).join(' '))}</div>` : ''}${p.visual ? `<div class="sub"><b>Photo or video:</b> ${esc(p.visual)}</div>` : ''}${issues.length ? `<div class="warnline">${ico('alert')}${esc(issues.join(' · '))}</div>` : ''}</div>
-    <div class="actions"><button class="btn small" data-act="post-copy" data-id="${esc(p.id)}">${ico('copy')}Copy</button>${p.status === 'posted' ? '' : `<button class="btn small primary" data-act="post-done" data-id="${esc(p.id)}">${ico('check')}Posted</button>`}<button class="btn small quiet" data-act="post-delete" data-id="${esc(p.id)}">Delete</button></div></div>`;
+  const dsg = p.designId ? S.prices.get(p.designId) : null;
+  return `<div class="item"><div class="stack"><div class="title-row">${chLabel(ch)}${x ? `<span class="chip">${esc(x.name)}</span>` : ''}${dsg ? `<span class="chip gold">${ico('gem')}${esc(designName(dsg))}</span>` : ''}${p.canva ? `<span class="chip ${p.canva.status === 'done' ? 'good' : p.canva.status === 'failed' ? 'warn' : 'accent'}">Canva ${p.canva.status === 'done' ? 'draft ready' : p.canva.status === 'failed' ? "draft didn't work" : 'draft coming'}</span>` : ''}${p.status === 'posted' ? `<span class="chip good">Posted ${esc(fmtDay(String(p.postedAt || '').slice(0, 10)))}</span>` : ''}${exChip(p)}</div>
+    <div class="msg" style="max-height:none">${esc(p.caption)}</div>${(p.hashtags || []).length ? `<div class="sub">${esc(p.hashtags.map((h) => '#' + h).join(' '))}</div>` : ''}${p.visual ? `<div class="sub"><b>Photo or video:</b> ${esc(p.visual)}</div>` : ''}${p.canva ? `<p class="hint" style="margin:0">${canvaLine(p)}</p>` : ''}${issues.length ? `<div class="warnline">${ico('alert')}${esc(issues.join(' · '))}</div>` : ''}</div>
+    <div class="actions">${dsg ? `<button class="btn small" data-act="design-post" data-id="${esc(dsg.id)}">${ico('share')}Picture</button>` : ''}<button class="btn small" data-act="post-copy" data-id="${esc(p.id)}">${ico('copy')}Copy</button>${p.status === 'posted' ? '' : `<button class="btn small primary" data-act="post-done" data-id="${esc(p.id)}">${ico('check')}Posted</button>`}<button class="btn small quiet" data-act="post-delete" data-id="${esc(p.id)}">Delete</button></div></div>`;
 }
 /* ---------- Gmail pieces shared by Today, the buyer drawer and Connections ---------- */
 function fromWho() { return S.gm.account ? `<b class="mono">${esc(S.gm.account)}</b>` : S.gm.checking ? 'your Gmail (checking the address…)' : 'your Gmail'; }
@@ -4761,6 +4865,28 @@ function ordersPanel(b) {
       <div class="actions"><button class="btn small" data-act="order-open" data-id="${esc(o.id)}">Open</button></div></div>`; }).join('') : '<p class="hint">When they confirm an order, send a proforma invoice from here, then track the payments and shipping.</p>'}
     <div><button class="btn small" data-act="order-new" data-id="${esc(b.id)}">${ico('receipt')}New proforma invoice</button></div></section>`;
 }
+// Report numbers grouped by lab: "IGI LG612345678, LG612345679 · GIA 2211478950"
+function certsText(certs) {
+  const by = new Map(); for (const c of certs || []) { if (!c || !c.no) continue; const k = c.lab || 'Other'; if (!by.has(k)) by.set(k, []); by.get(k).push(c.no); }
+  return [...by.entries()].map(([lab, nos]) => `${lab === 'Other' ? '' : lab + ' '}${nos.join(', ')}`).join(' · ');
+}
+function certPanel(o) {
+  const lines = (o.lines || []).filter((l) => Number(l.qty) > 0); const have = lines.some((l) => (l.certs || []).length); const b = S.businesses.get(o.businessId);
+  if (S.ui.certEdit !== o.id) {
+    return `<section class="panel" id="certs-${esc(o.id)}"><h3>Grading reports</h3>${have ? `<dl class="kv">${(o.lines || []).map((l) => ((l.certs || []).length ? `<dt>${esc(trunc(l.desc || 'Item', 70))}</dt><dd class="mono sel">${esc(certsText(l.certs))}</dd>` : '')).join('')}</dl>` : `<p class="hint" style="margin:0">Add the report number of each piece. ${b ? esc(b.name) : 'The shop'} can check IGI and GIA reports from its order page, and the numbers go on the packing list and invoice.</p>`}
+      <div><button type="button" class="btn small" data-act="cert-edit" data-id="${esc(o.id)}">${ico('doc')}${have ? 'Change the report numbers' : 'Add report numbers'}</button></div></section>`;
+  }
+  return `<section class="panel" id="certs-${esc(o.id)}"><h3>Grading reports</h3>${(o.lines || []).map((l, i) => (Number(l.qty) > 0 ? `<div class="certline"><div class="sub">${esc(trunc(l.desc || 'Item', 90))} · ${esc(l.qty)} ${Number(l.qty) === 1 ? 'piece' : 'pieces'}</div>
+      <div class="grid3"><div class="field"><label for="ct-${i}-lab">Lab</label>${selectHtml(`ct-${i}-lab`, `data-k="ct.${i}.lab"`, CERT_LABS.map((x) => [x, x]), fv(`ct.${i}.lab`, ((l.certs || [])[0] || {}).lab || 'IGI'))}</div>
+      <div class="field span2"><label for="ct-${i}-nos">Report numbers, one for each piece</label><input class="input mono" id="ct-${i}-nos" data-k="ct.${i}.nos" value="${esc(fv(`ct.${i}.nos`, (l.certs || []).map((c) => c.no).join(', ')))}" placeholder="e.g. LG612345678, LG612345679"></div></div></div>` : '')).join('')}
+    <div class="actions"><button type="button" class="btn primary" data-act="cert-save" data-id="${esc(o.id)}">${ico('check')}Save report numbers</button><button type="button" class="btn quiet" data-act="cert-cancel">Cancel</button></div></section>`;
+}
+function makePanel(o) {
+  const m = o.make || {}; const live = o.status === 'production'; const b = S.businesses.get(o.businessId);
+  return `<section class="panel" id="make-${esc(o.id)}"><h3>Making</h3><p class="hint" style="margin:0">${live ? `Tick each step as it's done. ${b ? esc(b.name) : 'The shop'} sees it on its order page.` : 'The steps done while it was being made.'}</p>
+    <div class="makesteps">${MAKE_STEPS.map(([k, label]) => (m[k] ? `<span class="chip good">${ico('check')}${esc(label)}, ${esc(fmtDay(m[k]))}${live ? ` <button type="button" class="linkish" data-act="make-undo" data-id="${esc(o.id)}" data-val="${k}" aria-label="Untick ${esc(label)}">×</button>` : ''}</span>`
+      : live ? `<button type="button" class="btn small" data-act="make-step" data-id="${esc(o.id)}" data-val="${k}">${esc(label)} done</button>` : '')).join('')}</div></section>`;
+}
 function orderDrawer(o) {
   const b = S.businesses.get(o.businessId); const by = o.buyer || {}; const cur = o.currency;
   const total = orderTotal(o), paid = orderPaid(o), adv = orderAdvance(o), due = round2(Math.max(0, total - paid));
@@ -4819,13 +4945,14 @@ function orderDrawer(o) {
   AUTO['@tax'] = ['Tax invoice made', !!o.tax];
   if ((o.cad || []).length && o.cad.every((c) => c.answer && c.answer.decision === 'ok')) AUTO.cad = ['CAD approved by the buyer', true];
   if ((o.finished || []).length) AUTO.photos = ['Photos of the finished pieces on their page', true];
+  { const ls = (o.lines || []).filter((l) => Number(l.qty) > 0); if (ls.some((l) => (l.certs || []).length)) AUTO.certs = ['Grading report numbers on their page', ls.every((l) => (l.certs || []).length >= Number(l.qty))]; }
   const FLOW = india ? ['@pi', '@advance', 'cad', 'photos', 'certs', '@balance', '@tax', 'insured', '@delivered'] : ['@pi', '@advance', 'cad', 'photos', 'certs', 'hallmark', '@balance', 'invoice', 'origin', 'export', 'insured', '@delivered'];
   const checklist = `<section class="panel"><h3>${uk ? 'UK order checklist' : 'Order checklist'}</h3><div class="checklist">${FLOW.map((k) => {
     if (AUTO[k]) { const [label, on] = AUTO[k]; return `<div class="auto ${on ? 'on' : ''}">${ico(on ? 'check' : 'clock')}<span>${esc(label)}</span></div>`; }
     const c = ORDER_CHECKS.find((x) => x.k === k); if (!c || (c.uk && !uk)) return '';
     return `<label class="switch"><input type="checkbox" id="chk-${esc(o.id)}-${k}" data-check="${esc(o.id)}:${k}" ${checks[k] ? 'checked' : ''} ${off ? 'disabled' : ''}>${esc(c.label)}</label>`;
   }).join('')}</div></section>`;
-  const items = `<section class="panel"><h3>Items</h3><dl class="ledger">${(o.lines || []).map((l) => `<dt>${esc(l.desc || 'Item')}<span class="sub"> · ${esc(l.qty)} × ${esc(num2(l.price))}${l.hs ? ` · HS ${esc(l.hs)}` : ''}</span></dt><dd>${esc(num2((Number(l.qty) || 0) * (Number(l.price) || 0)))}</dd>`).join('')}${Number(o.shipping) ? `<dt>Shipping and insurance</dt><dd>${esc(num2(o.shipping))}</dd>` : ''}${Number(o.discount) ? `<dt>Discount</dt><dd>−${esc(num2(o.discount))}</dd>` : ''}${gstOn(o) ? `<dt>${esc(gstLabel(o.gst))}</dt><dd>${esc(num2(orderGst(o)))}</dd>` : ''}<dt class="tot">Total</dt><dd class="tot">${esc(fmtMoney(total, cur))}</dd></dl></section>`;
+  const items = `<section class="panel"><h3>Items</h3><dl class="ledger">${(o.lines || []).map((l) => `<dt>${esc(l.desc || 'Item')}<span class="sub"> · ${esc(l.qty)} × ${esc(num2(l.price))}${l.hs ? ` · HS ${esc(l.hs)}` : ''}</span></dt><dd>${esc(num2((Number(l.qty) || 0) * (Number(l.price) || 0)))}</dd>`).join('')}${Number(o.shipping) ? `<dt>Shipping and insurance</dt><dd>${esc(num2(o.shipping))}</dd>` : ''}${Number(o.discount) ? `<dt>Discount</dt><dd>−${esc(num2(o.discount))}</dd>` : ''}${orderCredit(o) ? `<dt>Sample kit credit</dt><dd>−${esc(num2(orderCredit(o)))}</dd>` : ''}${gstOn(o) ? `<dt>${esc(gstLabel(o.gst))}</dt><dd>${esc(num2(orderGst(o)))}</dd>` : ''}<dt class="tot">Total</dt><dd class="tot">${esc(fmtMoney(total, cur))}</dd></dl></section>`;
   const rows = [['Buyer', b ? `<button class="linkish" data-act="open-biz" data-id="${esc(b.id)}">${esc(by.name || b.name)}</button>` : esc(by.name || '')], ['Email', by.email && `<span class="mono sel">${esc(by.email)}</span>`], ['Address', by.address && esc(by.address)], ['VAT', !india && by.vat && esc(by.vat)], ['GSTIN', india && by.gstin && `<span class="mono sel">${esc(by.gstin)}</span>`], ['Tax invoice', o.tax && esc(`${o.tax.number}, ${fmtDate(o.tax.date)}`)],
     ['Terms', esc(`${o.incoterm || ''} ${o.place || ''}`.trim())], ['Ships from', o.port && esc(o.port)], ['Proforma date', esc(fmtDate(o.piDate))], ['Valid until', o.validUntil && esc(fmtDate(o.validUntil))], ['Advance due', o.advanceDueAt && esc(fmtDate(o.advanceDueAt))], ['Ready by', o.readyBy && esc(fmtDate(o.readyBy))], ['Balance due', o.balanceDueAt && esc(fmtDate(o.balanceDueAt))], ['Commercial invoice', o.export && esc(`${o.export.number}, ${fmtDate(o.export.date)}`)]].filter((r) => r[1]);
   return `<div class="drawer" role="dialog" aria-modal="true" aria-label="Proforma ${esc(o.number)}">
@@ -4837,7 +4964,9 @@ function orderDrawer(o) {
     ${payForm}${shipForm}${mailForm}${panel === 'export' && !off ? exportPanel(o) : ''}${panel === 'tax' && !off ? taxPanel(o) : ''}
     ${!off && b ? `<section class="panel"><h3>Their order page</h3><p class="hint" style="margin:0">Where ${esc(b.name)} follows this order${(o.cad || []).length ? ', approves the drawings' : ''} and sees the photos.${o.pageSentAt ? ` You sent it on ${esc(fmtDay(String(o.pageSentAt).slice(0, 10)))}.` : ''}</p><div class="actions"><button type="button" class="btn small" data-act="msg" data-id="${esc(b.id)}" data-mode="order" data-ref="${esc(o.id)}">${ico('share')}Send it</button><button type="button" class="btn small quiet" data-act="page-copy" data-id="${esc(b.id)}">${ico('copy')}Copy link</button></div></section>` : ''}
     ${!off && (['pi', 'production'].includes(o.status) || (o.cad || []).length) ? cadPanel(o) : ''}
+    ${!off && (o.status === 'production' || (o.status === 'ready' && Object.values(o.make || {}).some(Boolean))) ? makePanel(o) : ''}
     ${!off && ['production', 'ready', 'shipped', 'delivered'].includes(o.status) ? finishedPanel(o) : ''}
+    ${!off && o.status !== 'pi' ? certPanel(o) : ''}
     ${o.status === 'delivered' ? salesPanel(o) : ''}
     ${payments}${checklist}${items}
     <section class="panel"><h3>Details</h3><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>
@@ -4870,6 +4999,7 @@ function orderModal() {
         <button type="button" class="btn small quiet" data-act="ol-remove" data-val="${i}" aria-label="Remove item ${i + 1}" ${d.lines.length < 2 ? 'disabled' : ''}>${ico('x')}</button></div>`).join('')}
       <div><button type="button" class="btn small" data-act="ol-add">${ico('plus')}Add an item</button></div>
     </div>
+    ${d.kitCredit ? `<div class="kitcredit"><div class="field"><label for="o-kitcredit">Sample kit credit, ${esc(d.currency)}</label><input class="input" id="o-kitcredit" type="number" min="0" step="0.01" data-okit="amount" value="${esc(d.kitCredit.amount ?? '')}"></div><p class="hint">The kit you sent${d.kitCredit.sentAt ? ` on ${esc(fmtDay(d.kitCredit.sentAt))}` : ''} was promised off their first order.</p><button type="button" class="btn small quiet" data-act="okit-remove">${ico('x')}Don't take it off this order</button></div>` : ''}
     <div class="grid3 nums">${of('shipping', 'Shipping and insurance', 'number', 'min="0" step="0.01"')}${of('discount', 'Discount', 'number', 'min="0" step="0.01"')}<div class="field"><span class="lab">Total</span><b class="qtotal">${esc(fmtMoney(orderTotal({ ...d, gst: draftGst(d) }), d.currency))}</b>${draftGst(d) ? `<span class="hint">With ${esc(gstLabel(draftGst(d)))}: ${esc(fmtMoney(orderGst({ ...d, gst: draftGst(d) }), d.currency))}</span>` : inIndia(ob.country) && d.currency !== 'INR' ? '<span class="hint">For a shop in India, choose INR: GST is added.</span>' : ''}</div></div>
     <div class="grid3 nums">${of('advancePct', 'Advance, %', 'number', 'min="0" max="100" step="1"')}${of('piDate', 'Invoice date', 'date')}${of('validUntil', 'Valid until', 'date')}${of('advanceDueAt', 'Advance due by', 'date')}${of('readyBy', 'Ready by', 'date')}${of('balanceDueAt', 'Balance due by', 'date')}</div>
     <div class="grid3">${of('port', 'Ships from')}${d.currency !== 'USD' ? of('usdRate', `1 ${esc(d.currency)} in US$, for reports`, 'number', 'min="0" step="0.0001"') : ''}</div>
@@ -5067,6 +5197,95 @@ const designCur = () => S.ui.designCur || currencyFor(focusNow().country || UK);
 const photosOn = () => !!(DB && typeof DB.fetchDocs === 'function');
 const selectedDesigns = () => designList().filter((d) => S.designSel.has(d.id));
 // Photos load only when a page needs them, a few at a time.
+/* ---------- Instagram posts from a design ---------- */
+const POST_SIZES = { post: [1080, 1350], story: [1080, 1920] };
+const POST_TAGS = { ring: 'diamondrings', earrings: 'diamondearrings', pendant: 'diamondpendant', necklace: 'diamondnecklace', bracelet: 'diamondbracelet' };
+function postCaption(d) {
+  const p = d.inputs || {}; const co = settings().company.name || 'Ark Diamond';
+  const metalTag = /silver/i.test(METAL_SHORT[p.metal] || '') ? 'sterlingsilver' : /gold/i.test(METAL_SHORT[p.metal] || '') ? 'goldjewellery' : 'finejewellery';
+  const tags = ['labgrowndiamonds', 'laboratorygrowndiamonds', 'finejewellery', 'wholesalejewellery', 'jewellerytrade', 'madeinindia', metalTag, POST_TAGS[d.category] || ''].filter((x, i, a) => x && a.indexOf(x) === i);
+  return `${pcDesc(p)}.\n\nMade in India by ${co}, for jewellery shops and wholesalers. Message us for the catalogue and trade prices.\n\n${tags.map((x) => '#' + x).join(' ')}`;
+}
+// Whether Canva can fetch the design's photo: it's in the online catalogue as it is now.
+function designOnline(d) {
+  const c = settings().catalogue;
+  return !!(c.publishedAt && c.token && !d.hidden && (d.photos || []).length && String(d.updatedAt || d.createdAt || '') <= String(c.publishedAt));
+}
+function wrapCanvas(g, text, maxW, maxLines) {
+  const words = String(text || '').split(/\s+/).filter(Boolean); const out = []; let cur = '';
+  for (const w of words) { const next = cur ? `${cur} ${w}` : w; if (g.measureText(next).width <= maxW) cur = next; else { if (cur) out.push(cur); cur = w; } }
+  if (cur) out.push(cur);
+  if (out.length > maxLines) { const keep = out.slice(0, maxLines); keep[maxLines - 1] = keep[maxLines - 1].replace(/[ ,.;:]*\S*$/, '') + '…'; return keep; }
+  return out;
+}
+// The picture: the design's photo, square, with its code and details on a band in the company's colours.
+async function makePostImage(d, fmt, key) {
+  S.postBusy = key;
+  try {
+    const ph = (d.photos || [])[0]; const src = ph && S.photos.get(ph.id); if (!src) throw new Error('no photo');
+    const [W, H] = POST_SIZES[fmt] || POST_SIZES.post;
+    try { await Promise.race([Promise.all([document.fonts.load('700 56px Figtree'), document.fonts.load('400 30px Figtree')]), new Promise((r) => setTimeout(r, 1500))]); } catch { /* the system font is fine too */ }
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+    const co = settings().company.name || 'Ark Diamond'; const F = 'Figtree, system-ui, -apple-system, "Segoe UI", sans-serif';
+    g.fillStyle = '#0B1124'; g.fillRect(0, 0, W, H);
+    const top = fmt === 'story' ? 300 : 0; const side = W;
+    g.fillStyle = '#F7F4EE'; g.fillRect(0, top, side, side);
+    const s = Math.max(side / im.width, side / im.height); const w = im.width * s, h = im.height * s;
+    g.save(); g.beginPath(); g.rect(0, top, side, side); g.clip(); g.drawImage(im, (side - w) / 2, top + (side - h) / 2, w, h); g.restore();
+    if (fmt === 'story') {
+      g.fillStyle = '#E9C77F'; g.font = `700 40px ${F}`; g.fillText(co.toUpperCase(), 72, 150);
+      g.fillStyle = '#D6DBE8'; g.font = `400 32px ${F}`; g.fillText('Laboratory-grown diamond jewellery', 72, 210);
+    }
+    const y0 = top + side; const p = d.inputs || {};
+    g.fillStyle = '#E9C77F'; g.fillRect(72, y0 + 40, 64, 4);
+    g.fillStyle = '#FFFFFF'; g.font = `700 ${fmt === 'story' ? 64 : 52}px ${F}`; g.fillText(designName(d), 72, y0 + (fmt === 'story' ? 130 : 108));
+    g.fillStyle = '#D6DBE8'; g.font = `400 ${fmt === 'story' ? 36 : 30}px ${F}`;
+    const lines = wrapCanvas(g, pcDesc({ ...p, code: '' }), W - 144, fmt === 'story' ? 3 : 2);
+    lines.forEach((ln, i) => g.fillText(ln, 72, y0 + (fmt === 'story' ? 196 : 158) + i * (fmt === 'story' ? 48 : 40)));
+    if (fmt === 'story') { g.fillStyle = '#E9C77F'; g.font = `600 34px ${F}`; g.fillText('Wholesale: message us for the catalogue', 72, H - 110); }
+    else { g.fillStyle = '#8E97AB'; g.font = `600 22px ${F}`; g.fillText(co.toUpperCase(), 72, H - 34); }
+    const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.9)); if (!blob) throw new Error('no picture');
+    if (S.postImg && S.postImg.url) URL.revokeObjectURL(S.postImg.url);
+    S.postImg = { key, blob, url: URL.createObjectURL(blob) };
+  } catch { S.postImg = { key, failed: true }; }
+  finally { S.postBusy = ''; schedule(); }
+}
+const postSlug = (d, fmt) => `${designName(d).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design'}-${fmt === 'story' ? 'story' : 'post'}.jpg`;
+function designPostModal() {
+  const d = S.prices.get(S.layer.id); if (!d) return '';
+  const ph = (d.photos || [])[0]; const fmt = fv('dp.fmt', 'post'); if (ph) wantPhotos([ph.id]);
+  const key = `${d.id}:${fmt}:${ph ? ph.id : ''}`; const img = S.postImg && S.postImg.key === key ? S.postImg : null;
+  if (ph && S.photos.get(ph.id) && !img && S.postBusy !== key) { S.postBusy = key; setTimeout(() => makePostImage(d, fmt, key), 0); }
+  const caption = fv('dp.caption', postCaption(d)); const issues = complianceIssues(caption, UK); const online = designOnline(d); const canvaOn = settings().canva.on === true;
+  const canva = [...S.posts.values()].filter((x) => x.designId === d.id && x.canva).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+  const ready = !!(img && img.blob);
+  return `<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="dpost-title">
+    <div class="layer-head"><div><div class="eyebrow">${esc(designName(d))}</div><h2 id="dpost-title">Instagram post</h2></div>${closeBtn()}</div>
+    ${ph ? '' : `<div class="warnline">${ico('alert')}Add a photo of this design first. <button type="button" class="linkish" data-act="design-photos" data-id="${esc(d.id)}">Add photos</button></div>`}
+    <div class="postmaker">
+      <div class="postprev ${fmt === 'story' ? 'story' : ''}">${img && img.url ? `<img src="${esc(img.url)}" alt="The ${fmt === 'story' ? 'story' : 'post'} picture for ${esc(designName(d))}">` : img && img.failed ? '<span class="sub">The picture couldn\'t be made here.</span>' : ph ? '<span class="sub">Making the picture…</span>' : ''}</div>
+      <div class="stack" style="gap:12px;min-width:0">
+        <div class="field"><span class="lab">Size</span>${seg('dpfmt', fmt, [['post', 'Post, 4:5'], ['story', 'Story, 9:16']])}</div>
+        <div class="field"><label for="dp-caption">Caption</label><textarea class="input" id="dp-caption" data-k="dp.caption" data-quiet="1" style="min-height:180px">${esc(caption)}</textarea></div>
+        ${issues.length ? `<div class="warnline">${ico('alert')}${esc(issues.join(' · '))}</div>` : ''}
+        <div class="actions"><button type="button" class="btn primary" data-act="post-share" data-id="${esc(d.id)}" ${ready ? '' : 'disabled'}>${ico('share')}Share to Instagram</button><button type="button" class="btn" data-act="post-save-img" data-id="${esc(d.id)}" ${ready ? '' : 'disabled'}>${ico('download')}Save the picture</button><button type="button" class="btn quiet" data-act="post-copy-caption">${ico('copy')}Copy the caption</button></div>
+        <p class="hint" style="margin:0">Share copies the caption too: in Instagram, paste it under the picture. Nothing is posted until you post it.</p>
+        <div class="actions"><button type="button" class="btn small" data-act="post-keep" data-id="${esc(d.id)}">${ico('check')}Keep as a post idea</button>${canvaOn ? `<button type="button" class="btn small" data-act="post-canva" data-id="${esc(d.id)}" ${online ? '' : 'disabled'}>${ico('spark')}Make a Canva draft</button>` : ''}</div>
+        ${canva || canvaOn ? `<p class="hint" style="margin:0" id="dp-canva-hint">${canva ? canvaLine(canva) : online ? 'Claude makes the draft in your Canva within a few hours, from this photo and caption. You change it and post it from Canva.' : 'For a Canva draft, Canva needs to fetch the photo: put this design in the online catalogue first (Designs, Update the online catalogue).'}</p>` : ''}
+      </div></div></div>`;
+}
+function canvaLine(p) {
+  const c = p.canva || {};
+  if (c.status === 'done' && c.url) return `Canva draft ready ${esc(fmtWhen(c.doneAt || c.at))}: <a href="${esc(c.url)}" target="_blank" rel="noopener">open it in Canva</a>.`;
+  if (c.status === 'failed') return `The Canva draft didn't work${c.error ? ` (${esc(trunc(c.error, 140))})` : ''}. <button type="button" class="linkish" data-act="post-canva-retry" data-id="${esc(p.id)}">Try again</button>`;
+  return `Canva draft asked for ${esc(fmtWhen(c.at))}. Claude makes it within a few hours.`;
+}
+function postDoc(d, caption, extra) {
+  const text = String(caption || ''); const tags = [...new Set((text.match(/#[A-Za-z0-9_]+/g) || []).map((t) => t.slice(1)))].slice(0, 30);
+  const body = text.split(/\n/).filter((ln) => !/^\s*(#[A-Za-z0-9_]+\s*)+$/.test(ln)).join('\n').trim();
+  return { platform: 'Instagram', caption: body.slice(0, 2200), hashtags: tags, visual: `Photo of ${designName(d)}`, designId: d.id, status: 'idea', createdAt: nowIso(), isExample: false, ...(extra || {}) };
+}
 function wantPhotos(ids) {
   const need = ids.filter((id) => id && !S.photos.has(id) && !S.photoWant.has(id));
   if (!need.length || !photosOn()) return;
@@ -5575,7 +5794,7 @@ function designCard(d, cur, r, soldMap) {
     <div class="stack"><b>${esc(designName(d))}</b><span class="sub">${esc(localTerms(pcDesc({ ...p, code: '' }), focusNow().country))}</span>
       <div class="meta">${price ? `<span class="dprice">${esc(fxFmt(cur, price))}</span>` : '<span>Add today\'s rates in Prices</span>'}${cur === 'GBP' && shopPrice(price) ? `<span>Shop price about £${shopPrice(price).toLocaleString('en-GB')}</span>` : ''}${d.category ? `<span>${esc(DESIGN_CAT_LABEL[d.category] || '')}</span>` : ''}${(d.photos || []).length > 1 ? `<span>${d.photos.length} photos</span>` : ''}</div>
       ${kitHas(d.id) || d.hidden || d.ready > 0 || d.video || sold ? `<div class="tags">${d.ready > 0 ? `<span class="chip good">${ico('box')}Ready to ship: ${esc(d.ready)}</span>` : ''}${sold >= 2 ? `<span class="chip gold">${ico('spark')}Best seller: ${esc(sold)} sold</span>` : sold ? `<span class="chip">${esc(sold)} sold</span>` : ''}${d.video ? `<span class="chip">${ico('play')}Video</span>` : ''}${kitHas(d.id) ? `<span class="chip gold">${ico('gem')}In the sample kit</span>` : ''}${d.hidden ? '<span class="chip">Not in the online catalogue</span>' : ''}</div>` : ''}</div>
-    <div class="actions">${moreMenu('d:' + d.id, `<button class="btn small" data-act="design-photos" data-id="${esc(d.id)}">${ico('camera')}Photos and video</button><button class="btn small" data-act="design-edit" data-id="${esc(d.id)}">Edit</button><button class="btn small" data-act="pc-load" data-id="${esc(d.id)}">${ico('calc')}Change the price</button>`)}</div>
+    <div class="actions">${moreMenu('d:' + d.id, `<button class="btn small" data-act="design-photos" data-id="${esc(d.id)}">${ico('camera')}Photos and video</button><button class="btn small" data-act="design-post" data-id="${esc(d.id)}">${ico('share')}Instagram post</button><button class="btn small" data-act="design-edit" data-id="${esc(d.id)}">Edit</button><button class="btn small" data-act="pc-load" data-id="${esc(d.id)}">${ico('calc')}Change the price</button>`)}</div>
   </article>`;
 }
 function designsView() {
@@ -5650,14 +5869,21 @@ function catalogueSection(all) {
     ${live ? '<p class="hint" style="margin:0">Messages carry each shop\'s own link to this catalogue and price list, instead of the links in Connections.</p>' : ''}
   </section>${kitSection()}`;
 }
+// Kits sent, how many became orders, how many are still out.
+function kitStats() {
+  const kits = [...S.samples.values()].filter((x) => x.kit && !x.isExample && S.businesses.get(x.businessId));
+  const ordered = kits.filter((x) => x.status === 'ordered' || x.creditUsedOn || hasOrdered(S.businesses.get(x.businessId))).length;
+  return { sent: kits.length, ordered, out: kits.filter((x) => ['sent', 'delivered', 'kept'].includes(x.status)).length };
+}
 function kitSection() {
-  const k = settings().sampleKit; const pieces = (k.designIds || []).map((id) => S.prices.get(id)).filter(Boolean);
+  const k = settings().sampleKit; const pieces = (k.designIds || []).map((id) => S.prices.get(id)).filter(Boolean); const ks = kitStats();
   return `<section class="panel"><div class="sec-head"><h3 style="margin:0">Sample kit</h3>${sampleKit() ? `<span class="chip good">${ico('check')}Offered</span>` : ''}</div>
     <p class="hint" style="margin:0">A set price for a few pieces, so a shop sees the quality first. Messages offer it where they would offer a few samples, and the online catalogue shows it with buttons to ask for it.</p>
     ${pieces.length ? `<div class="tags">${pieces.map((d) => `<span class="chip">${esc(designName(d))} <button type="button" class="linkish" data-act="kit-remove" data-id="${esc(d.id)}" aria-label="Take ${esc(designName(d))} out of the kit">×</button></span>`).join('')}</div>` : '<p class="hint" style="margin:0">Tick designs below, then tap Add to kit.</p>'}
     <div class="grid3"><div class="field"><label for="kit-price">Price of the kit, £</label><input class="input" id="kit-price" type="number" min="0" step="1" inputmode="decimal" data-k="kit.price" value="${esc(fv('kit.price', k.price ?? ''))}"></div></div>
     <label class="switch"><input type="checkbox" id="kit-credit" data-k="kit.credit" ${fv('kit.credit', k.credit !== false) ? 'checked' : ''}>Taken off their first order</label>
     <label class="switch"><input type="checkbox" id="kit-on" data-k="kit.on" ${fv('kit.on', !!k.on) ? 'checked' : ''}>Offer the kit in messages and the online catalogue</label>
+    ${ks.sent ? `<p class="hint" style="margin:0" id="kit-stats">${ks.sent} ${ks.sent === 1 ? 'kit' : 'kits'} sent, ${ks.ordered} became ${ks.ordered === 1 ? 'an order' : 'orders'}${ks.out ? `, ${ks.out} still with the shops` : ''}. Log each kit on the shop, under Samples.</p>` : ''}
     <div class="actions"><button class="btn primary" data-act="kit-save">${ico('check')}Save the kit</button></div></section>`;
 }
 function designPhotosModal() {
@@ -5749,6 +5975,7 @@ function connectionsView() {
   const days = { email: dayList('email'), whatsapp: dayList('whatsapp') };
   return `<header class="head"><div><h1>Connections</h1><p>${gmailOn() ? 'Gmail is connected. The other channels connect at the end, and until then their steps are tasks you mark done.' : phoneMail() ? 'Email opens in your mail app. The other channels connect at the end, and until then their steps are tasks you mark done.' : 'Each channel connects at the end. Until then the app runs every step as a task you mark done.'}</p></div></header>
   <div class="cards">${CONNECTIONS.map((c) => c.key === 'email' && phoneMail() ? phoneMailCard() : c.key === 'email' && S.gm.state !== 'off' ? gmailCard() : `<div class="ccard"><h3>${ico(c.icon)}${esc(c.name)}</h3><span>${c.on ? `<span class="chip good">${ico('check')}Working</span>` : '<span class="chip">Not connected yet</span>'}</span><p>${esc(typeof c.does === 'function' ? c.does(days) : c.does)}</p><ul>${c.needs.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>`).join('')}</div>
+  ${webSignupSection()}
   <section class="section"><h2>Your company</h2><p class="hint">These fill the placeholders in every message. ${catalogueReady() ? 'Messages use your online catalogue (in Designs) for the catalogue and price-list links.' : "Add the catalogue and price-list links when they're ready, or put your designs online from Designs."}</p>
     <div class="panel"><div class="grid2">
       <div class="field"><label for="co-name">Company name</label><input class="input" id="co-name" data-k="co.name" value="${esc(f('co.name', co.name))}"></div>
@@ -5825,11 +6052,66 @@ function loadQr() {
   });
   return qrLoad;
 }
-function qrSvg(text) {
+function qrSvg(text, label = 'WhatsApp QR code') {
   const q = window.qrcode(0, 'M'); q.addData(text); q.make();
   const n = q.getModuleCount(); const m = 4; const size = n + m * 2; let d = '';
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" role="img" aria-label="WhatsApp QR code"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" role="img" aria-label="${esc(label)}"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+// The sign-up form's address: the online catalogue page, opened with a fair's or the website's sign-up token.
+const signupLink = (token) => (siteBase() && token ? `${siteBase()}catalogue/#s=${token}` : '');
+function qrPic(link, label) {
+  if (!link) return '';
+  if (S.qr === 'idle') { S.qr = 'loading'; loadQr().then(() => { S.qr = 'ready'; schedule(); }, () => { S.qr = 'failed'; schedule(); }); }
+  return S.qr === 'ready' ? qrSvg(link, label) : S.qr === 'failed' ? '<p class="hint">The QR code couldn\'t load here. The link works the same.</p>' : '<p class="hint">Making the QR code…</p>';
+}
+function signupPanel(o) {
+  const link = signupLink(o.token); const rs = [...S.requests.values()].filter((r) => r.kind === 'signup' && o.match(r)); const waiting = rs.filter((r) => (r.status || 'new') === 'new').length;
+  if (!o.token) return `<div class="panel"><p class="hint" style="margin:0">${o.intro}</p><div class="actions">${siteBase() ? `<button type="button" class="btn primary" data-act="${o.make}" ${o.id ? `data-id="${esc(o.id)}"` : ''}>${ico('plus')}Make the sign-up QR code</button>` : '<span class="hint">The sign-up form works in the Ark Diamond app on your phone.</span>'}</div></div>`;
+  return `<div class="panel"><div class="qr"><div class="qr-box">${qrPic(link, o.label)}</div><div class="stack" style="gap:10px;flex:1 1 260px">
+    <p class="muted" style="margin:0">${o.text}</p>
+    <div class="mono sub sel" style="overflow-wrap:anywhere">${esc(link)}</div>
+    <p class="sub" style="margin:0">${o.opens != null ? `${o.opens} ${o.opens === 1 ? 'scan' : 'scans'}, ` : ''}${rs.length} ${rs.length === 1 ? 'sign-up' : 'sign-ups'}${waiting ? `, <a href="#today">${waiting} waiting on Today</a>` : ''}</p>
+    <div class="actions"><button type="button" class="btn small primary" data-act="signup-sign" ${o.id ? `data-id="${esc(o.id)}"` : ''}>${ico('download')}${o.sign}</button><button type="button" class="btn small" data-act="copy-text" data-val="${esc(link)}">${ico('copy')}Copy the link</button><a class="btn small quiet" href="${esc(link)}" target="_blank" rel="noopener">${ico('ext')}See the form</a></div></div></div></div>`;
+}
+function fairSignupSection(c) {
+  const where = c.fairName || c.city || 'the fair';
+  return `<section class="section" id="fair-signup"><div class="sec-head"><h2>Sign-up QR for your stand</h2></div>${signupPanel({
+    token: c.signupToken, id: c.id, make: 'signup-make', match: (r) => r.campaignId === c.id, opens: (c.signupOpens && c.signupOpens.n) || 0, label: `Sign-up QR code for ${where}`, sign: 'Stand sign, PDF',
+    intro: `Visitors scan it with their phone camera and leave their shop's details for your catalogue and prices. No cards to collect or type in, and each sign-up comes with their yes to your monthly new designs if they tick it.`,
+    text: `Print the stand sign, or show this on a tablet at your ${c.role === 'exhibiting' ? 'stand' : 'meetings'}. Each sign-up lands on Today, tagged ${esc(where)}.`,
+  })}</section>`;
+}
+function webSignupSection() {
+  const st = settings();
+  return `<section class="section" id="web-signup"><h2>Trade-account sign-up</h2>${signupPanel({
+    token: st.signup.token, make: 'signup-make-web', match: (r) => !!r.signup && r.signup.kind === 'web', opens: null, label: 'Trade-account sign-up QR code', sign: 'QR card, PDF',
+    intro: 'A form where jewellers ask for your catalogue and wholesale prices. Put its link on your website, Instagram bio and WhatsApp profile.',
+    text: 'Put this link on your website, Instagram bio and WhatsApp business profile, or print the QR card for your catalogue and parcels. Each sign-up lands on Today.',
+  })}</section>`;
+}
+// The sign for a fair stand, or a card for the website form: the QR code big, and what it's for.
+function standSignPdf(o) {
+  const st = settings(); const co = st.company; const company = co.name || 'Ark Diamond';
+  const pdf = pdfDoc({ title: o.title, author: company }); pdf.addPage();
+  const NAVY = '#0B1124', GOLD = '#A47E35', INK = '#1E2533', MUTED = '#5F6878'; const W = pdf.W, cx = W / 2;
+  pdf.rect(0, 0, W, 120, { fill: NAVY });
+  pdf.text(cx, 62, company.toUpperCase(), { f: 'B', size: 22, sp: 3, color: '#FFFFFF', align: 'center' });
+  pdf.text(cx, 88, 'Laboratory-grown diamond jewellery, made in India', { size: 11, color: '#D6DBE8', align: 'center' });
+  pdf.text(cx, 172, o.head, { f: 'B', size: 24, color: NAVY, align: 'center' });
+  pdf.text(cx, 198, o.sub, { size: 12.5, color: INK, align: 'center' });
+  const q = window.qrcode(0, 'M'); q.addData(o.link); q.make(); const n = q.getModuleCount(); const side = 300; const m = side / n; const x0 = cx - side / 2, y0 = 232;
+  pdf.rect(x0 - 18, y0 - 18, side + 36, side + 36, { fill: '#FFFFFF', stroke: GOLD, w: 1.2 });
+  for (let r = 0; r < n; r++) { let c = 0; while (c < n) { if (!q.isDark(r, c)) { c++; continue; } let e = c; while (e < n && q.isDark(r, e)) e++; pdf.rect(x0 + c * m, y0 + r * m, (e - c) * m + 0.05, m + 0.05, { fill: '#000000' }); c = e; } }
+  let y = y0 + side + 50;
+  pdf.text(cx, y, 'Point your phone camera at the code.', { f: 'B', size: 12, color: INK, align: 'center' }); y += 18;
+  pdf.text(cx, y, pdfFit(o.link, 'R', 8.5, W - 120), { size: 8.5, color: MUTED, align: 'center' }); y += 34;
+  for (const ln of o.lines.filter(Boolean)) { pdf.text(cx, y, pdfFit(ln, 'R', 11, W - 120), { size: 11, color: INK, align: 'center' }); y += 17; }
+  pdf.line(70, pdf.H - 92, W - 70, pdf.H - 92, { color: GOLD, w: 0.8 });
+  const contact = [co.whatsapp ? `WhatsApp ${co.whatsapp}` : '', co.senderEmail, co.website].filter(Boolean).join('    ');
+  if (contact) pdf.text(cx, pdf.H - 70, pdfFit(contact, 'R', 10, W - 120), { size: 10, color: INK, align: 'center' });
+  if (co.address) pdf.text(cx, pdf.H - 54, pdfFit(co.address, 'R', 8.5, W - 120), { size: 8.5, color: MUTED, align: 'center' });
+  return pdf.bytes();
 }
 
 /* ---------- layer: drawer and modals ---------- */
@@ -5856,6 +6138,7 @@ function layerHtml() {
   if (L.kind === 'orderform') return center(orderModal());
   if (L.kind === 'tripform') return center(tripModal());
   if (L.kind === 'sample') return center(sampleModal());
+  if (L.kind === 'designpost') return center(designPostModal());
   if (L.kind === 'broadcast') return center(broadcastModal());
   return '';
 }
@@ -5886,6 +6169,8 @@ function bizDrawer(b) {
       ${needsConsent(b) ? `<p class="hint">${esc(UK_EMAIL_RULE)}</p>` : ''}
       <label class="switch"><input type="checkbox" id="optin-${esc(b.id)}" data-optin="${esc(b.id)}" ${b.waOptIn ? 'checked' : ''}>WhatsApp opt-in received</label>
       <p class="hint">Turn this on only after they tapped your WhatsApp link, sent you their number, or met you in person.</p>
+      <label class="switch"><input type="checkbox" id="news-${esc(b.id)}" data-news="${esc(b.id)}" ${b.news && b.news.on ? 'checked' : ''}>New designs by email, once a month</label>
+      <p class="hint">${b.news && b.news.on ? `They said yes ${b.news.via === 'page' ? 'on their page' : b.news.via === 'signup' ? 'when they signed up' : 'to you'}${b.news.at ? ` on ${esc(fmtDay(String(b.news.at).slice(0, 10)))}` : ''}.` : b.news && b.news.offAt ? `They stopped them on ${esc(fmtDay(String(b.news.offAt).slice(0, 10)))}.` : 'Only for shops that asked for them: on their page, when they signed up, or by telling you.'}</p>
       <div><button class="btn small" data-act="edit-biz" data-id="${esc(b.id)}">Edit details</button></div></section>
     ${b.seqStart ? `<section class="panel"><h3>${esc(SEQ_KINDS.find(([k]) => k === seqKindOf(b))[1])}, started ${esc(fmtDay(b.seqStart))}</h3><ol class="tl">${steps.map((x) => `<li><span class="day">Day ${esc(x.step.day)}</span><span>${chLabel(x.channel)} <span class="sub">${esc(x.step.title)}</span></span><span>${x.done ? `<span class="chip ${x.done.how === 'sent' || x.done.how === 'done' ? 'good' : x.done.how === 'bounced' ? 'warn' : ''}">${esc({ sent: 'Sent', done: 'Done', skipped: 'Skipped', bounced: 'Bounced' }[x.done.how] || x.done.how)}</span>` : b.status === 'active' ? dueChip(x.due) : '<span class="chip">Stopped</span>'}</span></li>`).join('')}</ol></section>` : ''}
     <section class="panel"><h3>Conversation</h3>${(b.messages || []).length ? `<div class="thread">${b.messages.slice().sort((x, y) => String(x.at).localeCompare(String(y.at))).map((m) => `<div class="bubble ${m.dir}">${esc(m.text)}<span class="when">${m.dir === 'in' ? (m.channel === 'visit' ? 'Your visit' : 'They wrote') : 'You wrote'} · ${esc(CH_LABEL[m.channel] || m.channel)} · ${esc(fmtWhen(m.at))} ${m.tag ? '· ' + esc(TAG_LABEL[m.tag] || m.tag) : ''}${/^https:\/\/mail\.google\.com\//.test(m.url || '') ? ` · <a href="${esc(m.url)}" target="_blank" rel="noopener">Open in Gmail</a>` : ''}</span></div>`).join('')}</div>` : '<p class="hint">No messages yet. Log their reply when it comes in.</p>'}
@@ -5957,13 +6242,26 @@ function quotesPanel(b) {
 }
 function sampleButtons(x) {
   const btn = (v, label, primary) => `<button class="btn small ${primary ? 'primary' : ''}" data-act="sample-status" data-id="${esc(x.id)}" data-val="${v}">${label}</button>`;
-  if (x.status === 'sent') return btn('delivered', 'Delivered') + btn('returned', 'Returned');
-  if (x.status === 'delivered' || x.status === 'kept') return btn('ordered', 'They ordered', true) + (x.status === 'delivered' ? btn('kept', 'Still deciding') : '') + btn('returned', 'Returned');
+  const paid = x.kit && Number(x.price) > 0 && !x.paidAt ? `<button class="btn small quiet" data-act="sample-paid" data-id="${esc(x.id)}">${ico('check')}Kit paid</button>` : '';
+  if (x.status === 'sent') return btn('delivered', 'Delivered') + btn('returned', 'Returned') + paid;
+  if (x.status === 'delivered' || x.status === 'kept') return btn('ordered', 'They ordered', true) + (x.status === 'delivered' ? btn('kept', 'Still deciding') : '') + btn('returned', 'Returned') + paid;
+  if (paid) return paid;
   return '';
+}
+// What a kit or memo carries besides the parcel: its price and credit, whether it's paid, when it should come back.
+function sampleMoney(x) {
+  const out = []; const today = todayStr();
+  if (x.kit && Number(x.price) > 0) {
+    out.push(`<span>${esc(fmtMoney(x.price, x.priceCur || 'GBP'))}${x.paidAt ? `, paid ${esc(fmtDay(x.paidAt))}` : ', not paid yet'}</span>`);
+    if (x.credit) { const o = x.creditUsedOn && S.orders.get(x.creditUsedOn); out.push(o ? `<span>taken off <button class="linkish" data-act="order-open" data-id="${esc(o.id)}">${esc(o.number)}</button></span>` : x.status === 'returned' ? '' : '<span>comes off their first order</span>'); }
+  }
+  if (!x.kit && x.returnBy && ['sent', 'delivered', 'kept'].includes(x.status)) out.push(`<span class="${x.returnBy < today ? 'warn' : ''}">back by ${esc(fmtDay(x.returnBy))}</span>`);
+  return out.join('');
 }
 function samplesPanel(b) {
   const list = samplesOf(b.id);
-  return `<section class="panel"><h3>Samples</h3>${list.length ? list.map((x) => { const url = trackUrl(x); return `<div class="srow"><div class="stack"><div class="title-row"><b>${esc(x.pieces || 'Samples')}</b><span class="chip ${SAMPLE_TONE[x.status] || ''}">${esc(SAMPLE_LABEL[x.status] || x.status)}</span>${exChip(x)}</div>
+  return `<section class="panel"><h3>Samples</h3>${list.length ? list.map((x) => { const url = trackUrl(x); return `<div class="srow"><div class="stack"><div class="title-row"><b>${esc(x.pieces || 'Samples')}</b>${x.kit ? `<span class="chip gold">${ico('gem')}Sample kit</span>` : ''}<span class="chip ${SAMPLE_TONE[x.status] || ''}">${esc(SAMPLE_LABEL[x.status] || x.status)}</span>${exChip(x)}</div>
+      ${sampleMoney(x) ? `<div class="meta">${sampleMoney(x)}</div>` : ''}
       <div class="meta"><span>Sent ${esc(fmtDay(x.sentAt))}</span>${x.value ? `<span>${money(x.value)}</span>` : ''}${x.courier ? `<span>${esc(COURIER_LABEL[x.courier] || x.courier)} ${esc(x.tracking || '')}</span>` : ''}${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">Track</a>` : ''}${['sent', 'delivered', 'kept'].includes(x.status) && x.checkAt ? `<span>check in ${esc(fmtDay(x.checkAt))}</span>` : ''}</div>${x.notes ? `<div class="sub">${esc(x.notes)}</div>` : ''}</div>
       <div class="actions">${sampleButtons(x)}</div></div>`; }).join('') : '<p class="hint">No samples sent yet. Log a parcel and the app reminds you to ask for feedback.</p>'}
     <div><button class="btn small" data-act="sample-new" data-id="${esc(b.id)}">${ico('box')}Log samples sent</button></div></section>`;
@@ -6102,12 +6400,20 @@ function quoteModal() {
 }
 function sampleModal() {
   const b = S.businesses.get(S.layer.businessId); if (!b) return '';
-  const sent = fv('sm.sentAt', todayStr());
+  const sent = fv('sm.sentAt', todayStr()); const k = sampleKit(); const what = k ? fv('sm.what', 'kit') : 'other'; const cur = currencyFor(b.country);
+  const kitNames = k ? k.ids.map((id) => designName(S.prices.get(id))) : [];
+  const kitBox = what === 'kit' && k ? `<div class="panel tight"><div class="tags">${kitNames.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</div>
+      <div class="grid2"><div class="field"><label for="sm-price">Price of the kit, ${esc(cur)}</label><input class="input" type="number" min="0" step="0.01" inputmode="decimal" id="sm-price" data-k="sm.price" value="${esc(fv('sm.price', kitPriceIn(cur, k) || ''))}"></div>
+      <label class="switch" style="align-self:end"><input type="checkbox" id="sm-credit" data-k="sm.credit" ${fv('sm.credit', k.credit) ? 'checked' : ''}>Taken off their first order</label></div>
+      <p class="hint" style="margin:0">Their page shows the kit, its tracking and the credit. The proforma for their first order takes the price off by itself.</p></div>` : '';
   return `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="sm-title" data-form="sample">
     <div class="layer-head"><div><div class="eyebrow">${esc(b.name)}</div><h2 id="sm-title">Samples sent</h2></div>${closeBtn()}</div>
+    ${k ? `<div class="field"><span class="lab">What you sent</span>${seg('smwhat', what, [['kit', `Sample kit, ${kitNames.length} ${kitNames.length === 1 ? 'piece' : 'pieces'}`], ['other', 'Other samples or memo']])}</div>` : ''}
+    ${kitBox}
     <div class="grid2">
       <div class="field"><label for="sm-date">Sent on</label><input class="input" type="date" id="sm-date" data-k="sm.sentAt" data-live="1" value="${esc(sent)}"></div>
-      <div class="field"><label for="sm-pieces">What you sent</label><input class="input" id="sm-pieces" data-k="sm.pieces" value="${esc(fv('sm.pieces'))}" placeholder="e.g. 6 rings, 2 pendants"></div>
+      ${what === 'kit' ? '' : `<div class="field"><label for="sm-pieces">What you sent</label><input class="input" id="sm-pieces" data-k="sm.pieces" value="${esc(fv('sm.pieces'))}" placeholder="e.g. 6 rings, 2 pendants"></div>
+      <div class="field"><label for="sm-back">Back by, if on memo</label><input class="input" type="date" id="sm-back" data-k="sm.returnBy" value="${esc(fv('sm.returnBy'))}"></div>`}
       <div class="field"><label for="sm-value">Value, US$</label><input class="input" type="number" min="0" id="sm-value" data-k="sm.value" value="${esc(fv('sm.value'))}"></div>
       <div class="field"><label for="sm-courier">Courier</label>${selectHtml('sm-courier', 'data-k="sm.courier"', COURIERS, fv('sm.courier', 'dhl'))}</div>
       <div class="field"><label for="sm-track">Tracking number</label><input class="input" id="sm-track" data-k="sm.tracking" value="${esc(fv('sm.tracking'))}"></div>
@@ -6119,7 +6425,7 @@ function sampleModal() {
 }
 function bcFromForm() {
   const camp = S.campaigns.get(fv('bc.fair'));
-  return { channel: fv('bc.channel', 'email'), subject: fv('bc.subject'), body: fv('bc.body'), season: fv('bc.season'), fairName: camp ? camp.fairName : '', booth: camp ? camp.booth || '' : '', fairDates: camp ? fmtRange(camp.startDate, camp.endDate) : '' };
+  return { channel: fv('bc.channel', 'email'), subject: fv('bc.subject'), body: fv('bc.body'), season: fv('bc.season'), fairName: camp ? camp.fairName : '', booth: camp ? camp.booth || '' : '', fairDates: camp ? fmtRange(camp.startDate, camp.endDate) : '', kind: fv('bc.kind', ''), designIds: String(fv('bc.designs', '')).split(',').filter(Boolean) };
 }
 function bcAudience() {
   const countries = [...new Set(allBiz().map((b) => b.country).filter(Boolean))].filter((x) => fv('bc.c.' + x, false));
@@ -6132,7 +6438,7 @@ function broadcastModal() {
   const preview = first && String(fv('bc.body')).trim() ? broadcastText(bcFromForm(), first) : null;
   const issues = preview ? complianceIssues(`${preview.subject || ''}\n${preview.body}`, first.country) : [];
   return `<form class="modal wide" role="dialog" aria-modal="true" aria-labelledby="bc-title" data-form="broadcast">
-    <div class="layer-head"><div>${season ? `<div class="eyebrow">${esc(season.name)} · ${esc(fmtDate(season.date))}</div>` : fairCamp ? `<div class="eyebrow">${esc(fairCamp.fairName)} · ${esc(fmtRange(fairCamp.startDate, fairCamp.endDate))}</div>` : ''}<h2 id="bc-title">New broadcast</h2></div>${closeBtn()}</div>
+    <div class="layer-head"><div>${season ? `<div class="eyebrow">${esc(season.name)} · ${esc(fmtDate(season.date))}</div>` : fairCamp ? `<div class="eyebrow">${esc(fairCamp.fairName)} · ${esc(fmtRange(fairCamp.startDate, fairCamp.endDate))}</div>` : fv('bc.kind') === 'news' ? `<div class="eyebrow">Monthly new designs · ${((n) => `${n} ${n === 1 ? 'design' : 'designs'}`)(String(fv('bc.designs', '')).split(',').filter(Boolean).length)}</div>` : ''}<h2 id="bc-title">${fv('bc.kind') === 'news' ? 'New designs email' : 'New broadcast'}</h2></div>${closeBtn()}</div>
     <div class="grid2">
       <div class="field"><label for="bc-name">Name</label><input class="input" id="bc-name" data-k="bc.title" value="${esc(fv('bc.title'))}"></div>
       <div class="field"><span class="lab">Send by</span>${seg('bcch', ch, [['email', 'Email'], ['whatsapp', 'WhatsApp']])}</div>
@@ -6142,7 +6448,7 @@ function broadcastModal() {
     <p class="${list.length ? 'muted' : 'warnline'}" style="margin:0">${list.length ? `<b>${list.length}</b> ${list.length === 1 ? 'buyer gets' : 'buyers get'} this${ch === 'whatsapp' ? ', all of them opted in to WhatsApp' : ''}. Unsubscribed and do-not-contact buyers are left out.` : `Nobody matches yet.${ch === 'whatsapp' ? ' WhatsApp goes only to buyers who opted in.' : ''}`}</p>
     ${ch === 'email' ? `<div class="field"><label for="bc-subject">Subject</label><input class="input" id="bc-subject" data-k="bc.subject" data-quiet="1" value="${esc(fv('bc.subject'))}"></div>` : ''}
     <div class="field"><label for="bc-body">Message</label><textarea class="input" id="bc-body" data-k="bc.body" data-quiet="1">${esc(fv('bc.body'))}</textarea></div>
-    <div class="actions">${aiAvailable() ? `<button type="button" class="btn" data-act="bc-ai" ${busy ? 'disabled' : ''}>${ico('spark')}${busy ? 'Claude is writing…' : 'Write with Claude'}</button>` : ''}<span class="hint">Placeholders: {{contact}} {{business}} {{catalogue_link}} {{sender}} {{company}}${season ? ' {{season}} {{season_date}}' : ''}${fairCamp ? ' {{fair}} {{fair_dates}} {{booth}}' : ''}</span></div>
+    <div class="actions">${aiAvailable() ? `<button type="button" class="btn" data-act="bc-ai" ${busy ? 'disabled' : ''}>${ico('spark')}${busy ? 'Claude is writing…' : 'Write with Claude'}</button>` : ''}<span class="hint">Placeholders: ${fv('bc.kind') === 'news' ? '{{new_designs}} ' : ''}{{contact}} {{business}} {{catalogue_link}} {{sender}} {{company}}${season ? ' {{season}} {{season_date}}' : ''}${fairCamp ? ' {{fair}} {{fair_dates}} {{booth}}' : ''}</span></div>
     ${preview ? `<div class="panel"><h3>Preview for ${esc(first.name)}</h3>${preview.subject ? `<div class="subj">${esc(preview.subject)}</div>` : ''}<div class="msg" style="max-height:14em">${esc(preview.body)}</div>${issues.length ? `<div class="warnline">${ico('alert')}${esc(issues.join(' · '))}</div>` : ''}</div>` : ''}
     <div class="actions" style="justify-content:flex-end"><button type="button" class="btn quiet" data-act="close-layer">Cancel</button><button type="submit" class="btn primary" ${list.length ? '' : 'disabled'}>${ico('check')}Create broadcast</button></div>
   </form>`;
@@ -6522,6 +6828,8 @@ async function onClick(e) {
       if (g === 'seqtab') { S.seqTab = v; S.seqDraft = null; }
       if (g === 'posts') S.filters.posts = v;
       if (g === 'bcch') S.form['bc.channel'] = v;
+      if (g === 'smwhat') S.form['sm.what'] = v;
+      if (g === 'dpfmt') S.form['dp.fmt'] = v;
       if (g === 'nfrole') S.form['nf.role'] = v;
       if (g === 'tpinc') S.form['tp.include'] = v;
       if (g === 'vfout') S.form['vf.outcome'] = v;
@@ -6656,7 +6964,19 @@ async function onClick(e) {
     }
     case 'rates-keep': if (await write(() => saveSettings({ pricing: { ...settings().pricing, proposed: null, keptAt: nowIso() } }))) toast('Kept your rates. Claude asks again if the next rates move as much.'); break;
     case 'req-quote': { const r = S.requests.get(id); if (r) await quoteFromRequest(r); break; }
-    case 'req-done': if (await write(() => Data.update('requests', id, { status: 'done', doneAt: nowIso() }))) toast('Request marked done'); break;
+    case 'req-done': if (await write(() => Data.update('requests', id, { status: 'done', doneAt: nowIso() }))) toast((S.requests.get(id) || {}).kind === 'signup' ? 'Sign-up set aside' : 'Request marked done'); break;
+    case 'signup-make': { const c = S.campaigns.get(id); if (!c || c.signupToken) break; if (await write(() => Data.update('campaigns', id, { signupToken: newTrack(), updatedAt: nowIso() }))) toast('Sign-up QR code ready. Print the stand sign, or show it on a tablet.'); break; }
+    case 'signup-make-web': { if (settings().signup.token) break; if (await write(() => saveSettings({ signup: { token: newTrack(), at: nowIso() } }))) toast('Trade-account sign-up ready. Put its link on your website and Instagram.'); break; }
+    case 'signup-sign': {
+      const c = id ? S.campaigns.get(id) : null; const token = c ? c.signupToken : settings().signup.token; const link = signupLink(token); if (!link) break;
+      try { await loadQr(); } catch { toast("The QR code couldn't load here. Copy the link instead."); break; }
+      const fairBits = c ? [c.fairName || c.city, c.role === 'exhibiting' && c.booth ? `Stand ${c.booth}` : '', c.startDate ? fmtRange(c.startDate, c.endDate) : ''].filter(Boolean).join(' · ') : '';
+      const bytes = standSignPdf(c ? { title: `Sign-up, ${c.fairName || c.city}`, link, head: 'Scan for our catalogue', sub: 'and wholesale prices', lines: [fairBits, 'Leave your details: we email you our designs and trade prices.'] }
+        : { title: 'Trade-account sign-up', link, head: 'Open a trade account', sub: 'Scan for our catalogue and wholesale prices', lines: ['Silver and gold jewellery set with laboratory-grown diamonds.', 'For jewellery shops and wholesalers.'] });
+      saveFile(`${c ? `stand-sign-${String(c.fairName || c.city || 'fair').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}` : 'trade-signup-card'}.pdf`, bytes); break;
+    }
+    case 'su-add': { const r = S.requests.get(id); if (!r) break; const b = await signupToLead(r); if (b) toast(`${b.name} is in your leads, waiting for your reply`); break; }
+    case 'su-add-all': { let n = 0; for (const r of newSignups()) if (await signupToLead(r)) n++; toast(`${n} ${n === 1 ? 'jeweller' : 'jewellers'} added to your leads`); break; }
     case 'camp-city': { const ids = placeIds('city', el.dataset.country || '', el.dataset.city || ''); S.form = {}; openLayer({ kind: 'startcamp', ids }); break; }
     case 'camp-one': S.form = {}; openLayer({ kind: 'startcamp', ids: [id] }); break;
     case 'close-layer': closeLayer(); break;
@@ -6868,6 +7188,26 @@ async function onClick(e) {
     case 'order-edit': { const o = S.orders.get(id); if (!o) break; S.orderDraft = { ...clone(o), id: o.id, buyer: { ...clone(o.buyer || {}) }, lines: (o.lines || []).length ? clone(o.lines) : [{ desc: '', hs: '', qty: 1, price: '' }] }; openLayer({ kind: 'orderform', id }); break; }
     case 'ol-add': if (S.orderDraft) { S.orderDraft.lines.push({ desc: '', hs: '', qty: 1, price: '' }); render(); const f = document.getElementById(`ol-${S.orderDraft.lines.length - 1}-d`); if (f) f.focus(); } break;
     case 'ol-remove': if (S.orderDraft && S.orderDraft.lines.length > 1) { S.orderDraft.lines.splice(Number(el.dataset.val), 1); render(); } break;
+    case 'okit-remove': if (S.orderDraft) { S.orderDraft.kitCredit = null; render(); } break;
+    case 'make-step': case 'make-undo': {
+      const o = S.orders.get(id); const k = el.dataset.val; if (!o || !MAKE_LABEL[k]) break; const on = act === 'make-step';
+      if (await write(() => Data.update('orders', id, { make: { [k]: on ? todayStr() : '' }, updatedAt: nowIso() }))) toast(on ? `${MAKE_LABEL[k]} done. ${(S.businesses.get(o.businessId) || {}).name || 'The shop'} sees it on its order page.` : `${MAKE_LABEL[k]} unticked`);
+      break;
+    }
+    case 'cert-edit': S.ui.certEdit = id; clearForm('ct.'); render(); { const f = document.querySelector('[data-k^="ct."][id$="-nos"]'); if (f) f.focus(); } break;
+    case 'cert-cancel': S.ui.certEdit = ''; clearForm('ct.'); render(); break;
+    case 'cert-save': {
+      const o = S.orders.get(id); if (!o) break;
+      const lines = (o.lines || []).map((l, i) => {
+        if (!(Number(l.qty) > 0)) return l;
+        const lab = CERT_LABS.includes(fv(`ct.${i}.lab`, ((l.certs || [])[0] || {}).lab || 'IGI')) ? fv(`ct.${i}.lab`, ((l.certs || [])[0] || {}).lab || 'IGI') : 'Other';
+        const nos = [...new Set(String(fv(`ct.${i}.nos`, (l.certs || []).map((c) => c.no).join(', '))).split(/[\s,;]+/).map((x) => x.trim().slice(0, 40)).filter(Boolean))].slice(0, 60);
+        const { certs: _old, ...rest } = l; return nos.length ? { ...rest, certs: nos.map((no) => ({ lab, no })) } : rest;
+      });
+      const n = lines.reduce((a, l) => a + (l.certs || []).length, 0); const pcs = lines.reduce((a, l) => a + (Number(l.qty) || 0), 0);
+      if (await write(() => Data.update('orders', id, { lines, updatedAt: nowIso() }))) { S.ui.certEdit = ''; clearForm('ct.'); toast(n ? `${n} report ${n === 1 ? 'number' : 'numbers'} saved${n < pcs ? `, ${pcs - n} ${pcs - n === 1 ? 'piece' : 'pieces'} still without one` : ''}` : 'Report numbers cleared'); }
+      break;
+    }
     case 'order-save': await saveOrderDraft(); break;
     case 'order-panel': {
       const v = el.dataset.val || ''; S.ui.orderPanel = S.ui.orderPanel === v ? '' : v; render();
@@ -6909,7 +7249,7 @@ async function onClick(e) {
       render(); toast(r.ok ? (mode === 'send' ? 'Proforma sent from Gmail' : 'Saved in your Gmail drafts') : gmailError(r));
       break;
     }
-    case 'order-cancel': { if (!armed(el.dataset.key)) break; if (await write(() => Data.update('orders', id, { status: 'cancelled', statusAt: { cancelled: nowIso() }, updatedAt: nowIso() }))) { const back = S.orders.get(id) && S.orders.get(id).stockTaken; await giveStock(S.orders.get(id)); toast(back ? 'Order cancelled. Its pieces are back in ready stock.' : 'Order cancelled'); } break; }
+    case 'order-cancel': { if (!armed(el.dataset.key)) break; if (await write(() => Data.update('orders', id, { status: 'cancelled', statusAt: { cancelled: nowIso() }, updatedAt: nowIso() }))) { const o = S.orders.get(id); const back = o && o.stockTaken; await giveStock(o); const kc = o && o.kitCredit && S.samples.get(o.kitCredit.sampleId); if (kc && kc.creditUsedOn === id) await write(() => Data.update('samples', kc.id, { creditUsedOn: '', status: 'kept', updatedAt: nowIso() })); toast(back ? 'Order cancelled. Its pieces are back in ready stock.' : kc ? 'Order cancelled. The kit credit is free for their next order.' : 'Order cancelled'); } break; }
     case 'order-delete': {
       if (!armed(el.dataset.key)) break; const o = S.orders.get(id); if (!o) break;
       if ((o.payments || []).length) { toast('This order has payments, so cancel it instead.'); break; }
@@ -7006,13 +7346,14 @@ async function onClick(e) {
       toast(r.ok ? 'Reply sent from Gmail' : gmailError(r)); break;
     }
     /* samples */
-    case 'sample-new': S.form = { 'sm.sentAt': todayStr(), 'sm.courier': 'dhl' }; openLayer({ kind: 'sample', businessId: id }); break;
+    case 'sample-new': S.form = { 'sm.sentAt': todayStr(), 'sm.courier': 'dhl', ...(el.dataset.val ? { 'sm.what': el.dataset.val } : {}) }; openLayer({ kind: 'sample', businessId: id }); break;
     case 'sample-status': {
       const x = S.samples.get(id); if (!x) break; const v = el.dataset.val; const patch = { status: v };
       if (v === 'delivered') patch.checkAt = addDays(todayStr(), 3);
       if (await write(() => Data.update('samples', id, patch))) toast(v === 'ordered' ? 'Great. Add the order value in the Lead panel.' : v === 'delivered' ? `Marked delivered. The app reminds you to ask for feedback on ${fmtDay(patch.checkAt)}.` : v === 'returned' ? 'Marked returned' : 'Noted');
       break;
     }
+    case 'sample-paid': { if (await write(() => Data.update('samples', id, { paidAt: todayStr(), updatedAt: nowIso() }))) toast('Kit marked paid'); break; }
     case 'sample-snooze': { const day = addDays(todayStr(), 3); if (await write(() => Data.update('samples', id, { checkAt: day }))) toast(`I'll remind you on ${fmtDay(day)}`); break; }
 
     /* broadcasts */
@@ -7030,6 +7371,13 @@ async function onClick(e) {
       openLayer({ kind: 'broadcast' }); break;
     }
     case 'bc-ai': aiBroadcastText(); break;
+    case 'news-make': {
+      const pl = newsPlan(); const co = settings().company; const month = `${MONTHS_LONG[new Date().getMonth()]} ${new Date().getFullYear()}`;
+      S.form = { 'bc.channel': 'email', 'bc.segment': 'news', 'bc.kind': 'news', 'bc.designs': pl.designs.map((d) => d.id).join(','), 'bc.title': `New designs, ${month}`, 'bc.subject': `New designs from ${co.name || 'Ark Diamond'}, ${month}`,
+        'bc.body': "Hello {{contact}},\n\nHere are the designs we've added this month:\n\n{{new_designs}}\n\nSee them, with your prices: {{catalogue_link}}\n\nTell me which ones you'd like and I'll send you a quote.\n\nBest regards,\n{{sender}}" };
+      openLayer({ kind: 'broadcast' }); break;
+    }
+    case 'news-later': { const day = addDays(todayStr(), 7); if (await write(() => saveSettings({ news: { ...settings().news, snoozeUntil: day } }))) toast(`I'll bring it back on ${fmtDay(day)}`); break; }
     case 'bc-open': S.layer = null; openLayer({ kind: 'bcast', id }); break;
     case 'bc-copy': {
       const bc = S.broadcasts.get(id); const b = S.businesses.get(el.dataset.biz); if (!bc || !b) break;
@@ -7045,6 +7393,25 @@ async function onClick(e) {
 
     /* social posts */
     case 'posts-gen': aiPosts(el.dataset.season); break;
+    case 'design-post': { if (!S.prices.get(id)) break; S.form = {}; openLayer({ kind: 'designpost', id }); break; }
+    case 'post-share': case 'post-save-img': {
+      const d = S.prices.get(id); const img = S.postImg; if (!d || !img || !img.blob) break; const fmt = fv('dp.fmt', 'post'); const caption = String(fv('dp.caption', postCaption(d)));
+      if (act === 'post-save-img' || !S.device) { saveFile(postSlug(d, fmt), img.blob); break; }
+      copyText(caption);
+      try { const how = await S.device.share({ filename: postSlug(d, fmt), data: img.blob, mimeType: 'image/jpeg', title: designName(d), text: caption }); if (how !== 'shared') toast('The picture is saved. The caption is copied.'); }
+      catch (e) { if (!(e && e.code === 'declined')) toast("The picture couldn't be shared here."); }
+      break;
+    }
+    case 'post-copy-caption': { const d = S.prices.get(S.layer && S.layer.id); if (d) copyText(String(fv('dp.caption', postCaption(d)))); break; }
+    case 'post-keep': case 'post-canva': {
+      const d = S.prices.get(id); if (!d) break; const canva = act === 'post-canva';
+      if (canva && settings().canva.on !== true) { toast("Canva drafts aren't switched on yet."); break; }
+      if (canva && !designOnline(d)) { toast('Put this design in the online catalogue first, so Canva can fetch its photo.'); break; }
+      const doc = postDoc(d, fv('dp.caption', postCaption(d)), canva ? { canva: { status: 'queued', at: nowIso(), fmt: fv('dp.fmt', 'post'), photoId: ((d.photos || [])[0] || {}).id || '' } } : null);
+      if (await write(() => Data.set('posts', Data.newId('posts'), doc))) toast(canva ? 'Canva draft asked for: Claude makes it within a few hours. It shows under Social post ideas, in Calendar.' : 'Kept under Social post ideas, in Calendar');
+      break;
+    }
+    case 'post-canva-retry': { const x = S.posts.get(id); if (settings().canva.on !== true) { toast("Canva drafts aren't switched on yet."); break; } if (x && x.canva && await write(() => Data.update('posts', id, { canva: { ...x.canva, status: 'queued', at: nowIso(), error: '' } }))) toast('Asked again'); break; }
     case 'post-copy': { const p = S.posts.get(id); if (p) copyText(`${p.caption}${(p.hashtags || []).length ? '\n\n' + p.hashtags.map((h) => '#' + h).join(' ') : ''}`); break; }
     case 'post-done': if (await write(() => Data.update('posts', id, { status: 'posted', postedAt: nowIso() }))) toast('Marked as posted'); break;
     case 'post-delete': await write(() => Data.remove('posts', id)); break;
@@ -7166,10 +7533,11 @@ function onInput(e) {
   }
   if (el.dataset.o && S.orderDraft) {
     const k = el.dataset.o; const d = S.orderDraft; d[k] = el.value;
-    if (k === 'businessId') { const nb = S.businesses.get(el.value); if (nb) { const f = newOrderDraft(nb); Object.assign(d, { buyer: f.buyer, currency: f.currency, place: f.place, usdRate: f.usdRate }); } }
-    if (k === 'currency') d.usdRate = fxUsd(el.value) || '';
+    if (k === 'businessId') { const nb = S.businesses.get(el.value); if (nb) { const f = newOrderDraft(nb); Object.assign(d, { buyer: f.buyer, currency: f.currency, place: f.place, usdRate: f.usdRate, kitCredit: f.kitCredit }); } }
+    if (k === 'currency') { d.usdRate = fxUsd(el.value) || ''; if (d.kitCredit && d.kitCredit.sampleId) { const x = S.samples.get(d.kitCredit.sampleId); if (x) d.kitCredit = { ...d.kitCredit, amount: convertMoney(x.price, x.priceCur || 'GBP', el.value) }; } }
     if (el.tagName === 'SELECT') schedule(); else if (e.type === 'input') scheduleQuiet();
   }
+  if (el.dataset.okit && S.orderDraft && S.orderDraft.kitCredit) { S.orderDraft.kitCredit = { ...S.orderDraft.kitCredit, amount: el.value }; if (e.type === 'input') scheduleQuiet(); }
   if (el.dataset.ob && S.orderDraft) { S.orderDraft.buyer = { ...(S.orderDraft.buyer || {}), [el.dataset.ob]: el.value }; if (['country', 'state', 'gstin'].includes(el.dataset.ob)) { if (el.tagName === 'SELECT') schedule(); else scheduleQuiet(); } }
   if (el.dataset.ol && S.orderDraft) { const [i, f] = el.dataset.ol.split('.'); const line = S.orderDraft.lines[Number(i)]; if (line) line[f] = el.value; if (e.type === 'input' && f !== 'hs') scheduleQuiet(); }
   if (el.dataset.pc) { S.pc[el.dataset.pc] = el.value; if (el.tagName === 'SELECT') schedule(); else if (e.type === 'input') scheduleQuiet(350); }
@@ -7210,6 +7578,7 @@ async function onChange(e) {
   if (el.dataset.selplace) { for (const id of placeIds(el.dataset.selplace, el.dataset.country || '', el.dataset.city || '')) { if (el.checked) S.selection.add(id); else S.selection.delete(id); } render(); }
   if (el.dataset.selall) { const list = S.route.view === 'city' ? cityList(S.route.id) : []; for (const b of list) { if (el.checked) S.selection.add(b.id); else S.selection.delete(b.id); } render(); }
   if (el.dataset.optin) await write(() => updateBiz(el.dataset.optin, { waOptIn: el.checked }));
+  if (el.dataset.news) await write(() => updateBiz(el.dataset.news, { news: el.checked ? { on: true, at: nowIso(), via: 'you', text: 'Told you they want them' } : { on: false, offAt: nowIso(), offVia: 'you' } }));
   if (el.dataset.tracking) { if (el.checked && S.trackOk === false) S.trackOk = undefined; if (await write(() => saveSettings({ tracking: { on: el.checked } }))) { toast(el.checked ? 'Each shop now gets its own catalogue link' : 'Messages use your plain links again'); queueTracks(); } }
   if (el.dataset.stage) await write(() => updateBiz(el.dataset.stage, { lead: { stage: el.value } }));
   if (el.dataset.follow) await write(() => updateBiz(el.dataset.follow, { lead: { followUpAt: el.value || null } }));
@@ -7383,8 +7752,11 @@ async function onSubmit(e) {
   }
   if (kind === 'sample') {
     const bid = S.layer.businessId; if (!S.businesses.get(bid)) { closeLayer(); return; }
-    const sentAt = fv('sm.sentAt', todayStr()) || todayStr();
+    const sentAt = fv('sm.sentAt', todayStr()) || todayStr(); const k = sampleKit(); const isKit = !!k && fv('sm.what', 'kit') === 'kit'; const cur = currencyFor(S.businesses.get(bid).country);
+    const kitDoc = isKit ? { kit: true, designIds: k.ids, pieces: `Sample kit: ${listAnd(k.ids.map((id) => designName(S.prices.get(id))))}`, price: round2(Math.max(0, Number(fv('sm.price', kitPriceIn(cur, k))) || 0)), priceCur: cur, credit: !!fv('sm.credit', k.credit) }
+      : { kit: false, returnBy: fv('sm.returnBy', '') || '' };
     const doc = { businessId: bid, sentAt, pieces: String(fv('sm.pieces')).trim(), value: Number(fv('sm.value')) || 0, currency: 'USD', courier: fv('sm.courier', 'dhl'), tracking: String(fv('sm.tracking')).trim(), status: 'sent', checkAt: fv('sm.checkAt', '') || addDays(sentAt, Number(settings().rules.sampleCheckDays) || 7), notes: String(fv('sm.notes')).trim(), createdAt: nowIso(), isExample: false };
+    Object.assign(doc, kitDoc, { createdAt: nowIso(), updatedAt: nowIso() });
     if (await write(() => Data.set('samples', Data.newId('samples'), doc))) { await ensureLead(bid, 'samples'); S.form = {}; S.layer = { kind: 'biz', id: bid }; render(); toast(`Samples logged. The app reminds you to check in on ${fmtDay(doc.checkAt)}.`); }
   }
   if (kind === 'broadcast') {
@@ -7392,7 +7764,7 @@ async function onSubmit(e) {
     if (!list.length) { toast('Nobody matches this group yet.'); return; }
     if (!String(f.body).trim() || (f.channel === 'email' && !String(f.subject).trim())) { toast(f.channel === 'email' ? 'Add a subject and a message.' : 'Add a message.'); return; }
     const id = Data.newId('broadcasts');
-    const doc = { title: String(fv('bc.title')).trim() || 'Broadcast', channel: f.channel, subject: f.channel === 'email' ? f.subject : '', body: f.body, audience: aud, season: f.season || '', fairName: f.fairName || '', booth: f.booth || '', fairDates: f.fairDates || '', createdAt: nowIso(), recipients: list.slice(0, 1500).map((b) => ({ id: b.id })), isExample: false };
+    const doc = { title: String(fv('bc.title')).trim() || 'Broadcast', channel: f.channel, subject: f.channel === 'email' ? f.subject : '', body: f.body, audience: aud, season: f.season || '', fairName: f.fairName || '', booth: f.booth || '', fairDates: f.fairDates || '', kind: f.kind || '', designIds: f.designIds || [], createdAt: nowIso(), recipients: list.slice(0, 1500).map((b) => ({ id: b.id })), isExample: false };
     if (await write(() => Data.set('broadcasts', id, doc))) { S.form = {}; S.layer = null; openLayer({ kind: 'bcast', id }); toast(`Broadcast ready for ${doc.recipients.length} ${doc.recipients.length === 1 ? 'buyer' : 'buyers'}`); }
   }
 }
@@ -7485,6 +7857,6 @@ async function init() {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') gmailAuto(); });
   });
 }
-window.__facet = { checkEmails, emailBad, emailCheckOf, domainTakesMail, launchItems, launchCard, ratesProposal, queueAutoPublish, newRequests, quoteFromRequest, shopFromRequest, landedOf, landedLines, landedHtml, quoteText, quoteHtmlFile, publishCatalogue, catalogueDoc, catalogueLink, catalogueReady, sampleKit, sampleOffer, kitPriceIn, shopPrice, retailOf, claudeDraft, viewedDesigns, ingestThreads, processInbox, S, Data, resumeFind, quickShops, locateCity, overpass, requestResearch, emailText, fill, checkTracking, trackingOn, exportPdf, exportOf, ciNumber, makeExportPapers, focusNow, setFocus, startCampaign, campaignPlan, shopState, onlineOf, moreOf, allShopsOf, designsPdf, photoBin, pdfDoc, bestForLetters, lettersPdf, postLines, trackedLink, opensOf, hotShops, logCall, afterScan, startCityResearch, remindersDue, myName, historyOf, similarShops, reorderGap, stepApplies, loadTeam, meetingsToday, render, placeKey, shopFrom, showroomReport, showroomQuery, findShowrooms, addShops, showroomsPdf, buyerIndex, buyerFor, MAPV, mergeShop, applyResearch, logReply, startSequence, markStep, todayData, settings, stepsFor, seqKindOf, localInfo, calcPrice, pcDesc, piPdf, piMail, amountWords, pdfWidth, pdfWrap, orderTotal, orderAdvance, orderPaid, orderTodo, nextPiNumber, finYear, fxUsd, autoSendable, gmailSync, gmailAuto, planStops, tripDay, postcodeOf, stripQuoted, guessTag, currencyFor, ratesCheckLine, fitScore, fitWhy, interestOf, followUpText, capOn, firstSentDay, warmupNote, sendingHealth, checkDomain, domainAuthOk, runDomainCheck, docLang, isQuebec, designLang, pcDescFr, fxFmtFr, readXlsx, designRowsFrom, readDesignFile, importDesigns, numFrom, metalFrom, colField, photoMatcher, addPhotosBulk, tidyPhoto, photoPair, lineWeights, originPdf, audienceList, driftOf, driftList, shopAnswers, salesDue, takeStock, giveStock, taxOf, taxInvoicePdf, nextTaxNo, gstinOk, gstFor, buyerStateOf, quoteGst, orderGst, orderTaxable, draftGst, soldByDesign, bestSellers, lineDesign, shopPage, customerPage, ensureShopPage, msgDefault, msgSubject, reorderText, salesText, shrinkVideo, recorderType, addVideo, saveMedia, addOrderFiles, orderFromQuote, repriceLines, savedRates, quoteGstFor, isVideoFile, noteMsg, setOrderStatus };
+window.__facet = { checkEmails, emailBad, emailCheckOf, domainTakesMail, launchItems, launchCard, ratesProposal, queueAutoPublish, newRequests, quoteFromRequest, shopFromRequest, landedOf, landedLines, landedHtml, quoteText, quoteHtmlFile, publishCatalogue, catalogueDoc, catalogueLink, catalogueReady, sampleKit, sampleOffer, kitPriceIn, shopPrice, retailOf, claudeDraft, viewedDesigns, ingestThreads, processInbox, S, Data, resumeFind, quickShops, locateCity, overpass, requestResearch, emailText, fill, checkTracking, trackingOn, exportPdf, exportOf, ciNumber, makeExportPapers, focusNow, setFocus, startCampaign, campaignPlan, shopState, onlineOf, moreOf, allShopsOf, designsPdf, photoBin, pdfDoc, bestForLetters, lettersPdf, postLines, trackedLink, opensOf, hotShops, logCall, afterScan, startCityResearch, remindersDue, myName, historyOf, similarShops, reorderGap, stepApplies, loadTeam, meetingsToday, render, placeKey, shopFrom, showroomReport, showroomQuery, findShowrooms, addShops, showroomsPdf, buyerIndex, buyerFor, MAPV, mergeShop, applyResearch, logReply, startSequence, markStep, todayData, settings, stepsFor, seqKindOf, localInfo, calcPrice, pcDesc, piPdf, piMail, amountWords, pdfWidth, pdfWrap, orderTotal, orderAdvance, orderPaid, orderTodo, nextPiNumber, finYear, fxUsd, autoSendable, gmailSync, gmailAuto, planStops, tripDay, postcodeOf, stripQuoted, guessTag, currencyFor, ratesCheckLine, fitScore, fitWhy, interestOf, followUpText, capOn, firstSentDay, warmupNote, sendingHealth, checkDomain, domainAuthOk, runDomainCheck, docLang, isQuebec, designLang, pcDescFr, fxFmtFr, readXlsx, designRowsFrom, readDesignFile, importDesigns, numFrom, metalFrom, colField, photoMatcher, addPhotosBulk, tidyPhoto, photoPair, lineWeights, originPdf, audienceList, driftOf, driftList, shopAnswers, salesDue, takeStock, giveStock, taxOf, taxInvoicePdf, nextTaxNo, gstinOk, gstFor, buyerStateOf, quoteGst, orderGst, orderTaxable, draftGst, soldByDesign, bestSellers, lineDesign, shopPage, customerPage, ensureShopPage, msgDefault, msgSubject, reorderText, salesText, shrinkVideo, recorderType, addVideo, saveMedia, addOrderFiles, orderFromQuote, repriceLines, savedRates, quoteGstFor, isVideoFile, noteMsg, setOrderStatus, convertMoney, openKitCredit, kitCreditFor, newOrderDraft, orderCredit, kitStats, kitAsked, certsText, newsPlan, newDesignsText, broadcastText, newSignups, signupToLead, signupLink, standSignPdf, postCaption, makePostImage, designOnline, postDoc, loadQr, saveOrderDraft };
 init();
 })();

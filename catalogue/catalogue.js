@@ -1,6 +1,7 @@
 /* Ark Diamond online catalogue. Opened from a shop's own link (#t=<token>, &p=1 for the price list, &o=1 to open at
-   its quotes and orders), or as the customer view a shop shows its own customers (#c=<token>): the same designs with
-   the shop's name, no trade prices and no supplier details.
+   its quotes and orders), as the customer view a shop shows its own customers (#c=<token>): the same designs with
+   the shop's name, no trade prices and no supplier details, or as the sign-up form behind a trade-fair QR code or the
+   website (#s=<token>), with the designs below it.
    It reads everything from the app's link service, tells it which designs the shop opened, and sends what the shop
    chooses to send: a quote request, accepting a quote, an answer on a CAD drawing, which pieces sold, and its
    customer-view settings. In English or French: the shop's campaign language decides, or on a link without a shop
@@ -10,14 +11,16 @@
   const FN = 'https://uhfpoduakpsagoecszpt.supabase.co/functions/v1/open';
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
   const custToken = (hash.get('c') || '').replace(/[^A-Za-z0-9]/g, '');
-  const token = custToken || (hash.get('t') || '').replace(/[^A-Za-z0-9]/g, '');
+  const signToken = custToken ? '' : (hash.get('s') || '').replace(/[^A-Za-z0-9]/g, '');
+  const token = custToken || signToken || (hash.get('t') || '').replace(/[^A-Za-z0-9]/g, '');
   const isCustomer = !!custToken;
-  const wantPrices = !isCustomer && hash.get('p') === '1';
-  const wantMine = !isCustomer && hash.get('o') === '1';
+  const isSignup = !!signToken;
+  const wantPrices = !isCustomer && !isSignup && hash.get('p') === '1';
+  const wantMine = !isCustomer && !isSignup && hash.get('o') === '1';
   const askLang = ['fr', 'en'].includes(hash.get('l')) ? hash.get('l') : '';
   const $ = (id) => document.getElementById(id);
   let data = null; let cat = 'all'; let lang = ''; let open = null; let scrolled = false;
-  const ui = { accept: '', cad: '', note: {}, busy: '', msg: {} };
+  const ui = { accept: '', cad: '', again: '', note: {}, busy: '', msg: {}, signed: null };
 
   const T = {
     en: {
@@ -68,6 +71,18 @@
       cvOpen: 'Open the customer view', cvCopy: 'Copy the link', cvCopied: 'Link copied.', cvPrices: 'Prices in the customer view', cvNone: 'No prices', cvShow: 'Show my prices',
       cvMarkup: 'Your mark-up, × the trade price', cvTax: 'Tax included, %', cvSave: 'Save', cvSaved: 'Saved. The customer view now shows {what}.', cvNo: 'no prices', cvYes: 'your prices', cvExample: 'At these settings, {a} wholesale shows as {b}.',
       custFoot: 'Ask us about any piece.',
+      kitYours: 'Your sample kit', samplesYours: 'Samples we sent you', kitOnWay: 'On its way{with}.', kitDelivered: 'Delivered. We hope you like the pieces.', kitKept: 'With you.',
+      kitReturned: 'Back with us. Thank you.', kitOrdered: 'Turned into an order. Thank you.', kitCreditLine: '{p} will be taken off your first order.', kitCreditUsed: '{p} was taken off your order.',
+      kitReturnBy: 'Please send the pieces back by {d}.', kitCreditRow: 'Sample kit credit',
+      make: { cast: 'Casting', set: 'Stone setting', polish: 'Polishing', hallmark: 'Hallmarking', qc: 'Quality check' }, makeDone: '{s}, {d}', makeLabel: 'Making steps',
+      certCheck: 'Check it', certAria: 'Check {lab} report {no}',
+      again: 'Order again', againIntro: "The same pieces at today's prices. Change the quantities if you like, and we'll send you a quote.", againSend: 'Send the reorder', againThanks: "Thank you. We have your reorder and will send you a quote at today's prices.", againNone: 'Choose at least one piece.',
+      newsTitle: 'Our new designs, once a month', newsText: "Once a month we email you the designs we've added, with your own link to see them and their prices. You can stop at any time.",
+      newsOn: 'Send me the new designs', newsOff: 'Stop these emails', newsYes: 'You get our new designs once a month.', newsSaved: 'Saved. You will get our new designs once a month.', newsStopped: 'Done: no more new-design emails.',
+      suTitle: 'Get our catalogue and wholesale prices', suLedeFair: 'Thank you for visiting us at {fair}{booth}. Leave your details and we will send you our catalogue and wholesale prices.', suBooth: ', stand {b}',
+      suLedeWeb: 'Open a trade account: leave your details and we will send you our catalogue and wholesale prices.', suNote: 'What are you looking for? (optional)',
+      suNews: 'Email me your new designs once a month. I can stop at any time.', suUse: 'We use these details only to send you our catalogue and prices, and to reply to you.',
+      suSend: 'Send me the catalogue', suThanks: 'Thank you, {name}. We will email our catalogue and wholesale prices to {email} within two working days.', suDesigns: 'Some of our designs',
     },
     fr: {
       title: 'Bijoux en diamants créés en laboratoire', opening: 'Ouverture du catalogue…', catalogue: 'Catalogue', priceList: 'Liste de prix', collection: 'Collection', other: 'English', otherLabel: 'Read in English',
@@ -117,6 +132,18 @@
       cvOpen: 'Ouvrir la vue client', cvCopy: 'Copier le lien', cvCopied: 'Lien copié.', cvPrices: 'Prix dans la vue client', cvNone: 'Sans prix', cvShow: 'Afficher mes prix',
       cvMarkup: 'Votre majoration (× le prix de gros)', cvTax: 'Taxes comprises (%)', cvSave: 'Enregistrer', cvSaved: 'Enregistré. La vue client affiche maintenant {what}.', cvNo: 'aucun prix', cvYes: 'vos prix', cvExample: 'Avec ces réglages, {a} en gros s’affiche à {b}.',
       custFoot: 'Demandez-nous plus de détails sur une pièce.',
+      kitYours: "Votre trousse d'échantillons", samplesYours: 'Les échantillons envoyés', kitOnWay: 'En route{with}.', kitDelivered: 'Livraison effectuée. Nous espérons que les pièces vous plaisent.', kitKept: 'Chez vous.',
+      kitReturned: 'Retour reçu. Merci.', kitOrdered: 'Transformé en commande. Merci.', kitCreditLine: '{p} sera déduit de votre première commande.', kitCreditUsed: '{p} a été déduit de votre commande.',
+      kitReturnBy: "Merci de nous retourner les pièces d'ici le {d}.", kitCreditRow: "Crédit de la trousse d'échantillons",
+      make: { cast: 'Fonte', set: 'Sertissage', polish: 'Polissage', hallmark: 'Poinçonnage', qc: 'Contrôle qualité' }, makeDone: '{s}, le {d}', makeLabel: 'Étapes de fabrication',
+      certCheck: 'Vérifier', certAria: 'Vérifier le rapport {lab} {no}',
+      again: 'Commander de nouveau', againIntro: 'Les mêmes pièces aux prix du jour. Modifiez les quantités au besoin, et nous vous enverrons une soumission.', againSend: 'Envoyer la demande', againThanks: 'Merci. Nous avons bien reçu votre demande et vous enverrons une soumission aux prix du jour.', againNone: 'Choisissez au moins une pièce.',
+      newsTitle: 'Nos nouveaux modèles, une fois par mois', newsText: 'Une fois par mois, nous vous envoyons par courriel les modèles ajoutés, avec votre lien pour les voir avec leurs prix. Vous pouvez arrêter en tout temps.',
+      newsOn: 'Recevoir les nouveaux modèles', newsOff: 'Arrêter ces courriels', newsYes: 'Vous recevez nos nouveaux modèles une fois par mois.', newsSaved: 'Enregistré. Vous recevrez nos nouveaux modèles une fois par mois.', newsStopped: "C'est fait : plus de courriels de nouveaux modèles.",
+      suTitle: 'Recevez notre catalogue et nos prix de gros', suLedeFair: 'Merci de votre visite à {fair}{booth}. Laissez vos coordonnées : nous vous enverrons notre catalogue et nos prix de gros.', suBooth: ', kiosque {b}',
+      suLedeWeb: 'Ouvrez un compte professionnel : laissez vos coordonnées et nous vous enverrons notre catalogue et nos prix de gros.', suNote: 'Que recherchez-vous ? (facultatif)',
+      suNews: 'Envoyez-moi vos nouveaux modèles par courriel, une fois par mois. Je peux arrêter en tout temps.', suUse: 'Nous utilisons ces coordonnées uniquement pour vous envoyer notre catalogue et nos prix, et pour vous répondre.',
+      suSend: 'Recevoir le catalogue', suThanks: "Merci, {name}. Nous enverrons notre catalogue et nos prix de gros à {email} d'ici deux jours ouvrables.", suDesigns: 'Quelques-uns de nos modèles',
     },
   };
   const L = () => T[lang || 'en'];
@@ -156,7 +183,7 @@
 
   // the request: design id -> { qty, metal }, kept on this device until it is sent
   const REQ_KEY = `ark-request:${token}`;
-  let req = new Map(isCustomer ? [] : Object.entries(store.get(REQ_KEY) || {}));
+  let req = new Map(isCustomer || isSignup ? [] : Object.entries(store.get(REQ_KEY) || {}));
   const saveReq = () => store.set(REQ_KEY, Object.fromEntries(req));
   const reqDesigns = () => [...req.keys()].map((id) => data.designs.find((d) => d.id === id)).filter(Boolean);
 
@@ -192,7 +219,7 @@
     const priceRow = isCustomer ? (custPrice(d) ? [h('span', { class: 'price', text: custPrice(d) })] : [])
       : data.prices && d.price ? [h('span', { class: 'price', text: money(d.price, data.currency) }), d.shop ? h('span', { class: 'shopprice', text: t('shopAbout', { p: money(d.shop, 'GBP') }) }) : null] : [];
     const r = req.get(d.id); const first = (d.photos || [])[0];
-    const badges = [!isCustomer && d.best ? h('span', { class: 'badge best', text: t('best') }) : null, !isCustomer && d.ready ? h('span', { class: 'badge ready', text: t('ready', { n: d.ready }) }) : null, d.video ? h('span', { class: 'badge vid', text: `▶ ${t('video')}` }) : null].filter(Boolean);
+    const badges = [!isCustomer && d.best ? h('span', { class: 'badge best', text: t('best') }) : null, !isCustomer && !isSignup && d.ready ? h('span', { class: 'badge ready', text: t('ready', { n: d.ready }) }) : null, d.video ? h('span', { class: 'badge vid', text: `▶ ${t('video')}` }) : null].filter(Boolean);
     return h('button', { type: 'button', class: 'card', 'aria-label': t('openIt', { label: label(d) }), onclick: () => openDesign(d) },
       !first && d.video ? videoBox(d, false) : photoBox(first, label(d), false),
       h('span', { class: 'card-in' }, badges.length ? h('span', { class: 'badges' }, ...badges) : null, h('span', { class: 'code', text: d.code }), descOf(d) ? h('span', { class: 'desc', text: descOf(d) }) : null, ...priceRow, r ? h('span', { class: 'inreq', text: t('inReq', { n: r.qty }) }) : null));
@@ -203,7 +230,7 @@
     if (data.unpublished) { grid.hidden = true; return; }
     grid.hidden = false;
     if (!data.designs.length) { grid.append(h('p', { class: 'empty', text: t('empty') })); return; }
-    const ready = isCustomer ? [] : data.designs.filter((d) => d.ready > 0);
+    const ready = isCustomer || isSignup ? [] : data.designs.filter((d) => d.ready > 0);
     if (cat === 'ready' && !ready.length) cat = 'all';
     const list = data.designs.filter((d) => cat === 'all' || (cat === 'ready' ? d.ready > 0 : (d.category || 'other') === cat));
     list.forEach((d) => grid.append(card(d)));
@@ -211,7 +238,7 @@
     if (cats.length > 1 || ready.length) {
       nav.hidden = false; const names = L().cats;
       const chip = (k, text) => h('button', { type: 'button', class: `cat${k === 'ready' ? ' readychip' : ''}`, 'aria-pressed': String(cat === k), onclick: () => { cat = k; renderGrid(); } }, text);
-      nav.append(chip('all', t('all', { n: data.designs.length })), ready.length ? chip('ready', t('readyChip', { n: ready.length })) : null, ...(cats.length > 1 ? cats.map((k) => chip(k, `${names[k] || names.other} ${data.designs.filter((x) => (x.category || 'other') === k).length}`)) : []));
+      nav.append(...[chip('all', t('all', { n: data.designs.length })), ready.length ? chip('ready', t('readyChip', { n: ready.length })) : null, ...(cats.length > 1 ? cats.map((k) => chip(k, `${names[k] || names.other} ${data.designs.filter((x) => (x.category || 'other') === k).length}`)) : [])].filter(Boolean));
     }
   }
 
@@ -239,14 +266,14 @@
     const facts = $('sheet-facts'); facts.replaceChildren(); const F = L().facts;
     const fact = (k, v) => { if (v) facts.append(h('dt', { text: k }), h('dd', { text: v })); };
     fact(F.metal, metalName(d)); fact(F.weight, d.weight ? `${num(d.weight)} g` : ''); fact(F.stones, d.ct ? t('stonesValue', { ct: num(d.ct) }) : ''); fact(F.details, d.note);
-    if (!isCustomer && d.ready) fact(F.ready, t('readyFact', { n: d.ready, pieces: L().piece(d.ready) }));
+    if (!isCustomer && !isSignup && d.ready) fact(F.ready, t('readyFact', { n: d.ready, pieces: L().piece(d.ready) }));
     const pr = $('sheet-price'); pr.replaceChildren();
     if (isCustomer) { if (custPrice(d)) pr.append(h('p', { class: 'price', text: custPrice(d) })); }
     else if (data.prices && d.price) {
       pr.append(h('p', { class: 'price', text: t('wholesale', { p: money(d.price, data.currency) }) }), h('p', { class: 'count', text: t('perPiece', { tax: taxWord(data.currency) }) }));
       if (d.shop) pr.append(h('p', { class: 'shopprice', text: t('shopSuggested', { p: money(d.shop, 'GBP') }) }));
     }
-    $('sheet-add').replaceChildren(...(isCustomer ? [] : addBox(d))); $('sheet-add').hidden = isCustomer;
+    $('sheet-add').replaceChildren(...(isCustomer || isSignup ? [] : addBox(d))); $('sheet-add').hidden = isCustomer || isSignup;
     const ask = $('sheet-ask'); ask.replaceChildren(...(isCustomer ? [] : askButtons(hello(data.prices ? t('askPrice', { code: d.code }) : t('askCat', { code: d.code })), data.prices ? t('subjPrice', { code: d.code }) : t('subjCat', { code: d.code }))));
     $('sheet-close').setAttribute('aria-label', t('close'));
     if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
@@ -255,7 +282,7 @@
   function closeSheet() { const v = $('sheet-shots').querySelector('video'); if (v) v.pause(); $('sheet').close(); }
 
   function renderKit() {
-    const k = data.kit; const box = $('kit'); if (isCustomer || !k || !k.n) { box.hidden = true; return; }
+    const k = data.kit; const box = $('kit'); if (isCustomer || isSignup || !k || !k.n) { box.hidden = true; return; }
     const pieces = k.ids.map((id) => data.designs.find((d) => d.id === id)).filter(Boolean);
     const price = k.price ? money(k.price, k.currency || data.currency) : '';
     const asked = () => { if (data.shop) beacon(`k/${token}`); };
@@ -283,7 +310,12 @@
     const H = L().th; const cur = doc.currency;
     return h('div', { class: 'tablewrap' }, h('table', { class: 'lines' },
       h('thead', null, h('tr', null, h('th', { text: H.item }), h('th', { class: 'n', text: H.qty }), withAmounts ? h('th', { class: 'n', text: H.price }) : null, h('th', { class: 'n', text: H.amount }))),
-      h('tbody', null, ...doc.lines.map((l) => h('tr', null, h('td', { text: l.desc }), h('td', { class: 'n', text: num(l.qty) }), withAmounts ? h('td', { class: 'n', text: money(l.price, cur) }) : null, h('td', { class: 'n', text: amount(l.amount, cur) }))))));
+      h('tbody', null, ...doc.lines.map((l) => h('tr', null, h('td', null, l.desc, certLine(l)), h('td', { class: 'n', text: num(l.qty) }), withAmounts ? h('td', { class: 'n', text: money(l.price, cur) }) : null, h('td', { class: 'n', text: amount(l.amount, cur) }))))));
+  }
+  // the grading reports of a line's pieces, each with a link to check it on the lab's own website
+  function certLine(l) {
+    if (!(l.certs || []).length) return null;
+    return h('span', { class: 'certs' }, ...l.certs.flatMap((c, i) => [i ? ' · ' : null, `${c.lab} ${c.no}`, c.url ? [' ', h('a', { href: c.url, target: '_blank', rel: 'noopener', 'aria-label': t('certAria', { lab: c.lab, no: c.no }) }, t('certCheck'))] : null]));
   }
   function sums(rows) { return h('dl', { class: 'sums' }, ...rows.filter(Boolean).flatMap(([k, v, tot]) => [h('dt', { class: tot ? 'tot' : null, text: k }), h('dd', { class: tot ? 'tot' : null, text: v })])); }
   function msgLine(key) { const m = ui.msg[key]; return m ? h('p', { class: `req-msg ${m.tone || ''}`, role: 'status', text: m.text }) : null; }
@@ -348,19 +380,57 @@
     const cur = o.currency; const idx = ['pi', 'production', 'ready', 'shipped', 'delivered'].indexOf(o.status);
     const track = h('ol', { class: 'track' }, ...L().steps.map((s, i) => h('li', { class: i < idx || o.status === 'delivered' ? 'done' : i === idx ? 'now' : null, 'aria-current': i === idx ? 'step' : null, text: s })));
     const ship = o.ship && (o.ship.url || o.ship.tracking) ? h('p', { class: 'count' }, o.ship.url ? h('a', { href: o.ship.url, target: '_blank', rel: 'noopener' }, `${t('track')}: ${o.ship.tracking}`) : t('trackNo', { t: o.ship.tracking })) : null;
-    const rows = [o.shipping ? [L().shipping, money(o.shipping, cur)] : null, o.discount ? [L().discount, `−${money(o.discount, cur)}`] : null, [L().total, amount(o.total, cur), true], o.paid ? [L().paid, money(o.paid, cur)] : null, o.due > 0.005 && o.paid ? [L().due, money(o.due, cur)] : null];
+    const rows = [o.shipping ? [L().shipping, money(o.shipping, cur)] : null, o.discount ? [L().discount, `−${money(o.discount, cur)}`] : null, o.credit ? [t('kitCreditRow'), `−${money(o.credit, cur)}`] : null, [L().total, amount(o.total, cur), true], o.paid ? [L().paid, money(o.paid, cur)] : null, o.due > 0.005 && o.paid ? [L().due, money(o.due, cur)] : null];
     const open = (o.cad || []).some((c) => !c.answer);
     const cad = (o.cad || []).length ? h('div', { class: 'cadbox' }, h('h4', { text: open ? t('cadTitle') : t('cadDone') }), h('ul', { class: 'cads' }, ...o.cad.map((c, i) => cadItem(o, c, i)))) : null;
     const pics = (o.photos || []).length ? h('div', { class: 'finished' }, h('h4', { text: t('photosTitle') }), h('div', { class: 'thumbs' }, ...o.photos.map((p, i) => h('a', { href: img(p.id), target: '_blank', rel: 'noopener' }, h('img', { src: img(p.thumb || p.id), alt: t('photoN', { n: i + 1 }), loading: 'lazy' }))))) : null;
     return h('article', { class: 'doc', id: `order-${o.id}` },
       h('header', { class: 'doc-head' }, h('h3', { text: t('order', { n: o.number }) }), h('span', { class: 'count', text: day(o.date) })),
-      track, h('p', { class: 'state', text: orderState(o) }), ship, cad, pics, soldBox(o), linesTable(o, false), sums(rows));
+      track, h('p', { class: 'state', text: orderState(o) }), makeSteps(o), ship, cad, pics, soldBox(o), linesTable(o, false), sums(rows), againBox(o));
+  }
+  // while it's being made: the steps done so far, with their dates, and the ones still to come
+  function makeSteps(o) {
+    if (!['production', 'ready'].includes(o.status) || !(o.make || []).length) return null;
+    const done = new Map(o.make.map((x) => [x.k, x.at])); const names = L().make;
+    return h('ul', { class: 'make', 'aria-label': t('makeLabel') }, ...Object.keys(names).filter((k) => k !== 'hallmark' || done.has('hallmark')).map((k) => h('li', { class: done.has(k) ? 'done' : null }, done.has(k) ? t('makeDone', { s: names[k], d: day(done.get(k)) }) : names[k])));
+  }
+  function againBox(o) {
+    if (!o.again) return null;
+    const key = 'g:' + o.id;
+    if (ui.again !== o.id) return h('div', null, msgLine(key), h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn line', onclick: () => { ui.again = o.id; ui.msg[key] = null; renderMine(); const f = $(`ag-${o.id}-0`); if (f) f.focus(); } }, t('again'))));
+    const qk = 'gq:' + o.id; const kept = ui.note[qk] || o.lines.map((l) => String(l.qty)); const warn = msgLine(key);
+    const calm = () => { if (ui.msg[key] && ui.msg[key].tone === 'bad') { ui.msg[key] = null; if (warn) warn.remove(); } };
+    const inputs = o.lines.map((l, i) => { const x = h('input', { type: 'number', min: '0', max: '1000', step: '1', inputmode: 'numeric', value: kept[i] ?? String(l.qty), id: `ag-${o.id}-${i}`, 'aria-label': `${t('qty')}, ${l.desc}` }); x.addEventListener('input', () => { const a = ui.note[qk] || o.lines.map((y) => String(y.qty)); a[i] = x.value; ui.note[qk] = a; calm(); }); return x; });
+    const note = h('textarea', { id: `agn-${o.id}`, rows: '2', maxlength: '1000' }); note.value = ui.note[key] || ''; note.addEventListener('input', () => { ui.note[key] = note.value; });
+    return h('div', { class: 'soldbox' }, h('h4', { text: t('again') }), h('p', { class: 'count', text: t('againIntro') }),
+      ...o.lines.map((l, i) => h('div', { class: 'soldline' }, h('span', { text: l.desc }), h('span', { class: 'soldn' }, inputs[i]))),
+      h('label', { class: 'fld', for: `agn-${o.id}` }, t('acceptNote'), note),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn mail', disabled: ui.busy === key, onclick: async () => {
+        const qty = inputs.map((x) => Math.max(0, Math.min(1000, Math.round(Number(x.value) || 0))));
+        if (!qty.some((n) => n > 0)) { ui.msg[key] = { tone: 'bad', text: t('againNone') }; renderMine(); return; }
+        if (await act(key, `again/${token}/${encodeURIComponent(o.id)}`, { qty, note: note.value.trim(), lang: lang || 'en' })) { ui.again = ''; ui.note[key] = ''; delete ui.note[qk]; ui.msg[key] = { tone: 'good', text: t('againThanks') }; renderMine(); }
+      } }, ui.busy === key ? t('sending') : t('againSend')), h('button', { type: 'button', class: 'btn line', onclick: () => { ui.again = ''; delete ui.note[qk]; renderMine(); } }, t('cancel'))), warn);
+  }
+  // a sample kit, or other samples: where the parcel is, and the credit it carries
+  function kitCard(k) {
+    const names = { dhl: 'DHL', fedex: 'FedEx', ups: 'UPS', aramex: 'Aramex', malca: 'Malca-Amit', brinks: "Brink's", bvc: 'BVC' };
+    const state = k.status === 'sent' ? t('kitOnWay', { with: names[k.courier] ? t('with', { c: names[k.courier] }) : '' }) : k.status === 'delivered' ? t('kitDelivered') : k.status === 'kept' ? t('kitKept') : k.status === 'returned' ? t('kitReturned') : t('kitOrdered');
+    const price = k.credit ? money(k.price, k.currency) : '';
+    const credit = price && k.status !== 'returned' ? (k.creditUsed ? t('kitCreditUsed', { p: price }) : t('kitCreditLine', { p: price })) : '';
+    const track = k.status === 'sent' && (k.url || k.tracking) ? h('p', { class: 'count' }, k.url ? h('a', { href: k.url, target: '_blank', rel: 'noopener' }, `${t('track')}: ${k.tracking}`) : t('trackNo', { t: k.tracking })) : null;
+    return h('article', { class: 'doc kitdoc', id: `kit-${k.id}` },
+      h('header', { class: 'doc-head' }, h('h3', { text: k.kit ? t('kitYours') : t('samplesYours') }), h('span', { class: 'count', text: t('sentOn', { d: day(k.sentAt) }) })),
+      h('p', { class: 'state', text: state }), track, k.pieces ? h('p', { class: 'notes', text: k.pieces }) : null,
+      credit ? h('p', { class: k.creditUsed ? 'count' : 'done-line', text: credit }) : null,
+      !k.kit && k.returnBy && ['sent', 'delivered', 'kept'].includes(k.status) ? h('p', { class: 'count', text: t('kitReturnBy', { d: day(k.returnBy) }) }) : null);
   }
   function renderMine() {
     const box = $('mine'); const m = data && data.mine;
-    if (isCustomer || !m || !(m.quotes.length || m.orders.length)) { box.hidden = true; box.replaceChildren(); return; }
+    const kits = (m && m.kits) || [];
+    if (isCustomer || !m || !(m.quotes.length || m.orders.length || kits.length)) { box.hidden = true; box.replaceChildren(); return; }
     const focus = document.activeElement && document.activeElement.id; const sel = focus && document.activeElement.selectionStart;
-    box.replaceChildren(h('h2', { text: t('mineTitle') }), ...m.orders.filter((o) => o.status !== 'delivered' || o.askSold).map(orderCard), ...m.quotes.map(quoteCard), ...m.orders.filter((o) => o.status === 'delivered' && !o.askSold).map(orderCard));
+    const openKits = kits.filter((k) => ['sent', 'delivered', 'kept'].includes(k.status)); const doneKits = kits.filter((k) => !openKits.includes(k));
+    box.replaceChildren(h('h2', { text: t('mineTitle') }), ...openKits.map(kitCard), ...m.orders.filter((o) => o.status !== 'delivered' || o.askSold).map(orderCard), ...m.quotes.map(quoteCard), ...m.orders.filter((o) => o.status === 'delivered' && !o.askSold).map(orderCard), ...doneKits.map(kitCard));
     box.hidden = false;
     if (focus) { const f = $(focus); if (f) { f.focus(); try { if (sel != null && f.setSelectionRange) f.setSelectionRange(sel, sel); } catch { /* not a text field */ } } }
   }
@@ -394,9 +464,66 @@
     box.hidden = false;
   }
 
+  /* ---------- the monthly new-designs email ---------- */
+  function renderNews() {
+    const box = $('news'); const n = data && data.mine && data.mine.news;
+    if (isCustomer || isSignup || !n || !data.shop) { box.hidden = true; return; }
+    const key = 'news';
+    const btn = h('button', { type: 'button', class: n.on ? 'btn line' : 'btn mail', id: 'news-btn', disabled: ui.busy === key, onclick: async () => {
+      const on = !n.on;
+      if (await act(key, `news/${token}`, { on, text: t('newsText'), lang: lang || 'en' })) { ui.msg[key] = { tone: 'good', text: on ? t('newsSaved') : t('newsStopped') }; renderNews(); }
+      else renderNews();
+    } }, ui.busy === key ? t('sending') : n.on ? t('newsOff') : t('newsOn'));
+    box.replaceChildren(h('h2', { text: t('newsTitle') }), h('p', { text: t('newsText') }), n.on && !ui.msg[key] ? h('p', { class: 'done-line', text: t('newsYes') }) : null, h('div', { class: 'row' }, btn), msgLine(key));
+    box.hidden = false;
+  }
+
+  /* ---------- the sign-up form behind a trade-fair QR code or the website ---------- */
+  function renderSignup() {
+    const box = $('signup'); if (!isSignup || !data.signup) { box.hidden = true; return; }
+    const su = data.signup; const co = data.company || {};
+    if (ui.signed) { box.replaceChildren(h('h2', { text: t('suTitle') }), h('p', { class: 'done-line', role: 'status', text: t('suThanks', { name: ui.signed.name, email: ui.signed.email }) })); box.hidden = false; return; }
+    if (box.dataset.lang === (lang || 'en') && box.childElementCount) { box.hidden = false; return; }
+    const keep = {}; for (const id of ['su-shop', 'su-name', 'su-email', 'su-phone', 'su-city', 'su-country', 'su-note']) { const f = $(id); if (f) keep[id] = f.value; }
+    const news = h('input', { type: 'checkbox', id: 'su-news' }); const old = $('su-news'); if (old) news.checked = old.checked;
+    const note = h('textarea', { id: 'su-note', rows: '2', maxlength: '1000' });
+    const form = h('form', { class: 'su-form', id: 'su-form', novalidate: true },
+      h('div', { class: 'who' }, field('su-shop', t('shop'), { autocomplete: 'organization', maxlength: '120', required: true }), field('su-name', t('name'), { autocomplete: 'name', maxlength: '120', required: true }),
+        field('su-email', t('email'), { type: 'email', autocomplete: 'email', maxlength: '160', required: true }), field('su-phone', t('phone'), { type: 'tel', autocomplete: 'tel', maxlength: '40' }),
+        field('su-city', t('city'), { autocomplete: 'address-level2', maxlength: '80' }), field('su-country', t('country'), { autocomplete: 'country-name', maxlength: '80', required: true })),
+      h('label', { class: 'fld', for: 'su-note' }, t('suNote'), note),
+      h('label', { class: 'check', for: 'su-news' }, news, h('span', { text: t('suNews') })),
+      h('p', { class: 'count', text: [t('suUse'), [co.name, co.address].filter(Boolean).join(', ')].filter(Boolean).join(' ') }),
+      h('input', { type: 'text', name: 'website', id: 'su-hp', tabindex: '-1', autocomplete: 'off', class: 'hp', 'aria-hidden': 'true' }),
+      h('p', { class: 'req-msg', id: 'su-msg', role: 'status' }),
+      h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn mail', id: 'su-send' }, t('suSend'))));
+    form.addEventListener('submit', sendSignup);
+    form.addEventListener('input', () => { const m = $('su-msg'); if (m && m.classList.contains('bad')) { m.textContent = ''; m.className = 'req-msg'; } });
+    box.replaceChildren(h('h2', { text: t('suTitle') }), form); box.dataset.lang = lang || 'en';
+    for (const [id, v] of Object.entries(keep)) { const f = $(id); if (f) f.value = v; }
+    if (!keep['su-country'] && su.country) $('su-country').value = su.country;
+    box.hidden = false;
+  }
+  async function sendSignup(e) {
+    e.preventDefault();
+    const v = (id) => String(($(id) || {}).value || '').trim(); const m = $('su-msg'); const say = (text, tone) => { m.textContent = text || ''; m.className = `req-msg${tone ? ' ' + tone : ''}`; };
+    const body = { shop: v('su-shop'), name: v('su-name'), email: v('su-email'), phone: v('su-phone'), city: v('su-city'), country: v('su-country'), note: v('su-note').slice(0, 1000), news: $('su-news').checked, newsText: t('suNews'), lang: lang || 'en', website: v('su-hp') };
+    const missing = [[body.shop, t('shop')], [body.name, t('name')], [body.email, t('email')], [body.country, t('country')]].filter(([x]) => !x).map(([, l]) => l);
+    if (missing.length) { say(t('fill', { f: missing.join(', ') }), 'bad'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) { say(t('badEmail'), 'bad'); return; }
+    const btn = $('su-send'); btn.disabled = true; btn.textContent = t('sending'); say('');
+    try {
+      const r = await post(`su/${token}`, body);
+      if (r.status === 429) { say(t('tooMany'), 'bad'); return; }
+      if (!r.ok) throw new Error(String(r.status));
+      ui.signed = { name: body.name.split(/\s+/)[0], email: body.email }; renderSignup(); window.scrollTo({ top: $('signup').offsetTop - 80, behavior: 'smooth' });
+    } catch { say(t('fail'), 'bad'); }
+    finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = t('suSend'); } }
+  }
+
   /* ---------- the quote request ---------- */
   function renderBar() {
-    const bar = $('reqbar'); const ds = isCustomer ? [] : reqDesigns();
+    const bar = $('reqbar'); const ds = isCustomer || isSignup ? [] : reqDesigns();
     if (!ds.length) { bar.hidden = true; document.body.classList.remove('has-req'); return; }
     const pcs = ds.reduce((a, d) => a + (Number((req.get(d.id) || {}).qty) || 0), 0);
     $('reqbar-text').textContent = t('bar', { d: ds.length, designs: L().design(ds.length), p: pcs, pieces: L().piece(pcs) });
@@ -448,19 +575,23 @@
   function render() {
     const co = data.company || {}; const shopName = data.shop && data.shop.name;
     const name = isCustomer ? shopName || L().collection : co.name || L().catalogue;
-    const kind = isCustomer ? L().collection : data.prices ? L().priceList : L().catalogue;
+    const kind = isCustomer ? L().collection : isSignup ? L().catalogue : data.prices ? L().priceList : L().catalogue;
     document.documentElement.lang = lang === 'fr' ? 'fr-CA' : 'en-GB';
     document.title = `${name} – ${kind}`;
     $('word').textContent = name; $('kind').textContent = kind; $('title').textContent = t('title');
     const sw = $('lang'); sw.textContent = t('other'); sw.setAttribute('aria-label', t('otherLabel')); sw.lang = lang === 'fr' ? 'en' : 'fr'; sw.hidden = false;
-    if (!isCustomer && shopName) { $('for').textContent = t('prepared', { shop: shopName }); $('for').hidden = false; } else $('for').hidden = true;
+    if (!isCustomer && shopName) { $('for').textContent = t('prepared', { shop: shopName }); $('for').hidden = false; }
+    else if (isSignup && data.signup && data.signup.kind === 'fair' && data.signup.name) { $('for').textContent = data.signup.name; $('for').hidden = false; }
+    else $('for').hidden = true;
     const n = data.designs.length;
     const metals = data.designs.map((d) => metalKey(d) || String(d.metal || '').toLowerCase()); const silver = metals.some((m) => m.includes('silver')), gold = metals.some((m) => m.includes('gold'));
     const inMetal = silver && gold ? t('inBoth') : silver ? t('inSilver') : gold ? t('inGold') : '';
-    $('lede').textContent = data.unpublished ? t('ledeUnpub') : isCustomer ? t('ledeCust', { n, designs: L().design(n), metal: inMetal })
+    const su = data.signup;
+    $('lede').textContent = isSignup && su ? (su.kind === 'fair' ? t('suLedeFair', { fair: su.name || '', booth: su.booth ? t('suBooth', { b: su.booth }) : '' }) : t('suLedeWeb'))
+      : data.unpublished ? t('ledeUnpub') : isCustomer ? t('ledeCust', { n, designs: L().design(n), metal: inMetal })
       : t('lede', { n, designs: L().design(n), metal: inMetal }) + (data.prices ? t('ledePrices', { cur: L().cur[data.currency] || data.currency }) : t('ledeTap'));
     const note = $('note'); const r = data.retail;
-    if (data.unpublished) note.hidden = true;
+    if (data.unpublished || isSignup) note.hidden = true;
     else if (isCustomer) {
       const w = L().custTax[data.currency] || L().custTax.other;
       note.textContent = data.prices ? t('noteCust', { cur: L().cur[data.currency] || data.currency, tax: data.tax ? t('noteCustTax', { p: num(data.tax), w }) : '' }) : ''; note.hidden = !data.prices;
@@ -468,7 +599,8 @@
       note.textContent = data.prices ? t('notePrices', { tax: taxWord(data.currency), rates: data.ratesAt ? t('noteRates', { date: day(data.ratesAt) }) : '' }) + (r && r.markup ? t('noteRetail', { m: num(r.markup), v: num(r.vat) }) : '') : t('noteAsk');
       note.hidden = false;
     }
-    renderMine(); renderGrid(); renderCview(); renderKit(); renderContact(); renderBar();
+    renderSignup(); renderMine(); renderGrid(); renderCview(); renderKit(); renderNews(); renderContact(); renderBar();
+    const gh = $('grid-head'); gh.textContent = t('suDesigns'); gh.hidden = !(isSignup && data.designs.length);
     $('foot').replaceChildren(...(isCustomer ? [h('p', { text: [shopName, t('custFoot')].filter(Boolean).join('. ') })] : [h('p', { text: [co.name, co.address].filter(Boolean).join(', ') }), data.publishedAt ? h('p', { text: t('published', { date: day(data.publishedAt) }) }) : null]));
     if ($('req').open) renderReq();
     if ($('sheet').open && open) openDesign(open);
@@ -490,6 +622,7 @@
       if (r.status === 404) { problem(body.error === 'not_published' ? 'updating' : 'inactive'); return; }
       if (!r.ok) throw new Error(String(r.status));
       if (isCustomer && !body.customer) { problem('inactive'); return; }
+      if (isSignup && !body.signup) { problem('inactive'); return; }
       data = body; data.designs = Array.isArray(data.designs) ? data.designs : []; data.company = data.company || {};
       if (!again) { if (data.lang === 'fr' || data.lang === 'en') lang = store.get('ark-lang') || data.lang; else lang = store.get('ark-lang') || lang; }
       for (const id of [...req.keys()]) if (!data.designs.some((d) => d.id === id)) req.delete(id);

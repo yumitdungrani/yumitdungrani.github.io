@@ -9,7 +9,7 @@
 */
 (() => {
   'use strict';
-  const BUILD = '66db65298e';
+  const BUILD = '5f09e96178';
   const CFG = window.OUTREACH_CONFIG || {};
   const BASE = String(CFG.SUPABASE_URL || '').replace(/\/+$/, '');
   const KEY = String(CFG.SUPABASE_KEY || '');
