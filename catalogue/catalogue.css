@@ -225,3 +225,35 @@ body.has-req .foot { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px
 .news .done-line { color: var(--wa); }
 .news .row { margin-top: 6px; }
 .news .req-msg { min-height: 0; }
+
+/* round 35: exclusive designs, repairs, calls, the shop's own photos and words, the counter card */
+.badge.excl { background: var(--navy); color: #fff; }
+.casebox { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.casebox h4 { margin: 0 0 6px; }
+.cases { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 10px; }
+.case p { margin: 0 0 4px; }
+.calls, .stockist { margin: 28px 0 0; }
+.calls > h2, .stockist > h2 { margin: 0 0 8px; color: var(--navy); }
+.calls .days { margin: 12px 0 8px; }
+.slots { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.slot { min-height: 44px; min-width: 84px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.slot:hover { border-color: var(--sapphire); }
+.slot:focus-visible { outline: 2px solid var(--sapphire); outline-offset: 2px; }
+.slot[disabled] { opacity: .5; cursor: default; }
+.doc.call .state { margin: 0 0 8px; }
+.stock-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 12px 0; }
+@media (min-width: 560px) { .stock-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .stock-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.stock { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.stock .notes { margin: 0; font-size: 14px; }
+.stock .row { flex-wrap: wrap; }
+/* on a phone: the photo beside its words */
+@media (max-width: 559px) { .stock { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: start; gap: 8px 12px; } .stock .ph { grid-row: span 2; } }
+.counter-card { display: none; }
+@media print {
+  body.print-card > *:not(.counter-card) { display: none !important; }
+  body.print-card .counter-card { display: block; max-width: 14cm; margin: 3cm auto; padding: 1.2cm; border: 1.5pt solid #8C6A2A; text-align: center; color: #0B1124; }
+  .counter-card h1 { margin: 0 0 .5cm; font-size: 26pt; letter-spacing: .02em; }
+  .counter-card p { font-size: 13pt; line-height: 1.5; }
+  .counter-card .card-shop { margin-top: .8cm; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; font-size: 11pt; }
+}

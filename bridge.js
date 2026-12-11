@@ -9,7 +9,7 @@
 */
 (() => {
   'use strict';
-  const BUILD = '5f09e96178';
+  const BUILD = '47ae708595';
   const CFG = window.OUTREACH_CONFIG || {};
   const BASE = String(CFG.SUPABASE_URL || '').replace(/\/+$/, '');
   const KEY = String(CFG.SUPABASE_KEY || '');
@@ -298,7 +298,7 @@
   setInterval(poll, 60000);
 
   /* ---------------- files: share sheet on a phone, download on a computer ---------------- */
-  const typeOf = (name) => (/\.pdf$/i.test(name) ? 'application/pdf' : /\.csv$/i.test(name) ? 'text/csv' : /\.json$/i.test(name) ? 'application/json' : /\.html?$/i.test(name) ? 'text/html' : /\.svg$/i.test(name) ? 'image/svg+xml' : /\.png$/i.test(name) ? 'image/png' : 'text/plain');
+  const typeOf = (name) => (/\.pdf$/i.test(name) ? 'application/pdf' : /\.xlsx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : /\.ics$/i.test(name) ? 'text/calendar' : /\.csv$/i.test(name) ? 'text/csv' : /\.json$/i.test(name) ? 'application/json' : /\.html?$/i.test(name) ? 'text/html' : /\.svg$/i.test(name) ? 'image/svg+xml' : /\.png$/i.test(name) ? 'image/png' : 'text/plain');
   // phones and tablets get the share sheet (Save to Files, Mail, WhatsApp...); computers download the file
   const touch = () => { try { return matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && /iPhone|iPad|Android|Macintosh/.test(navigator.userAgent)); } catch { return false; } };
   function toFile(filename, data, mimeType) {

@@ -4,7 +4,8 @@
    website (#s=<token>), with the designs below it.
    It reads everything from the app's link service, tells it which designs the shop opened, and sends what the shop
    chooses to send: a quote request, accepting a quote, an answer on a CAD drawing, which pieces sold, and its
-   customer-view settings. In English or French: the shop's campaign language decides, or on a link without a shop
+   customer-view settings, a call it books, and a repair or return it asks for. A design opens straight away with
+   &d=<design> (the QR code on a piece's tag). In English or French: the shop's campaign language decides, or on a link without a shop
    &l=fr or &l=en (the French website adds it), else the visitor's browser; the button in the bar switches. */
 (() => {
   'use strict';
@@ -18,9 +19,10 @@
   const wantPrices = !isCustomer && !isSignup && hash.get('p') === '1';
   const wantMine = !isCustomer && !isSignup && hash.get('o') === '1';
   const askLang = ['fr', 'en'].includes(hash.get('l')) ? hash.get('l') : '';
+  const wantDesign = String(hash.get('d') || '').replace(/[^A-Za-z0-9_.~:@+-]/g, '').slice(0, 200);
   const $ = (id) => document.getElementById(id);
   let data = null; let cat = 'all'; let lang = ''; let open = null; let scrolled = false;
-  const ui = { accept: '', cad: '', again: '', note: {}, busy: '', msg: {}, signed: null };
+  const ui = { accept: '', cad: '', again: '', note: {}, busy: '', msg: {}, signed: null, caseOpen: '', casePics: {}, caseSel: {}, callDay: '', callKind: 'video' };
 
   const T = {
     en: {
@@ -83,6 +85,20 @@
       suLedeWeb: 'Open a trade account: leave your details and we will send you our catalogue and wholesale prices.', suNote: 'What are you looking for? (optional)',
       suNews: 'Email me your new designs once a month. I can stop at any time.', suUse: 'We use these details only to send you our catalogue and prices, and to reply to you.',
       suSend: 'Send me the catalogue', suThanks: 'Thank you, {name}. We will email our catalogue and wholesale prices to {email} within two working days.', suDesigns: 'Some of our designs',
+      excl: 'Exclusive to you', breaks: 'Quantity breaks: {list}.', breakItem: '{p}% off from {n} pieces of a design',
+      caseTitle: 'A problem with a piece?', caseOpen: 'Ask for a repair or return', caseIntro: 'Tell us which piece and what happened. Photos help us answer quickly.', casePiece: 'Piece', caseKind: 'What you need',
+      caseKinds: { repair: 'A repair', resize: 'A resize', return: 'To return it', other: 'Something else' }, caseNote: 'What happened', casePhotos: 'Photos, up to 3', casePicked: '{n} of 3 photos added',
+      caseSend: 'Send', caseNeedNote: 'Tell us what happened.', casePhotoBad: 'That photo could not be used. Try another one.', caseSent: 'Thank you. We will answer here, usually within two working days.',
+      caseStatus: { new: 'Sent {d}. We will answer here.', agreed: 'Agreed {d}. Send the piece to us.', received: 'We received the piece {d}.', fixed: 'Fixed {d}.', sent: 'Sent back to you {d}.', closed: 'Closed {d}.', declined: 'We could not take this on ({d}).' },
+      caseReply: 'Our note: {r}', caseTooMany: 'You have sent several today. Write to us if it is urgent.',
+      callsTitle: 'Talk to us', callsText: 'Book a {n}-minute video or phone call at a time that suits you. Times are in your time zone ({tz}).', callVideo: 'Video call', callPhone: 'Phone call',
+      callNote: 'What would you like to talk about? (optional)', callBook: 'Book {t}', callBooked: 'Your {k} with us: {t}', callJoin: 'Join the call', callWe: 'We will call you then.', callUs: 'Our number: {p}',
+      callCancel: 'Cancel the call', callCancelled: 'Your call is cancelled.', callIcs: 'Add to calendar', callTaken: 'That time has just gone. Choose another.', callNone: 'No free times right now. Write to us and we will find one.',
+      callThanks: 'Booked. We look forward to talking with you.', callYourVisit: 'Our visit: {t}', callYourMeet: 'Our {k} with you: {t}',
+      stockTitle: 'For your shop', stockText: 'Photos and words for the pieces you stock, for your window, website and posts. There is no supplier name on them.',
+      stockCopy: 'Copy the words', stockCopied: 'Copied', stockSave: 'Save the photo', stockCard: 'Print the counter card',
+      stockLine: 'Laboratory-grown diamonds have the same chemistry, hardness and sparkle as mined diamonds.',
+      cardTitle: 'Laboratory-grown diamonds', cardText: 'The diamonds in these pieces are laboratory-grown. They have the same chemical, physical and optical properties as mined diamonds, and are graded the same way.',
     },
     fr: {
       title: 'Bijoux en diamants créés en laboratoire', opening: 'Ouverture du catalogue…', catalogue: 'Catalogue', priceList: 'Liste de prix', collection: 'Collection', other: 'English', otherLabel: 'Read in English',
@@ -144,6 +160,20 @@
       suLedeWeb: 'Ouvrez un compte professionnel : laissez vos coordonnées et nous vous enverrons notre catalogue et nos prix de gros.', suNote: 'Que recherchez-vous ? (facultatif)',
       suNews: 'Envoyez-moi vos nouveaux modèles par courriel, une fois par mois. Je peux arrêter en tout temps.', suUse: 'Nous utilisons ces coordonnées uniquement pour vous envoyer notre catalogue et nos prix, et pour vous répondre.',
       suSend: 'Recevoir le catalogue', suThanks: "Merci, {name}. Nous enverrons notre catalogue et nos prix de gros à {email} d'ici deux jours ouvrables.", suDesigns: 'Quelques-uns de nos modèles',
+      excl: 'En exclusivité pour vous', breaks: 'Remises de quantité : {list}.', breakItem: '{p} % à partir de {n} pièces d’un même modèle',
+      caseTitle: 'Un problème avec une pièce ?', caseOpen: 'Demander une réparation ou un retour', caseIntro: 'Dites-nous de quelle pièce il s’agit et ce qui s’est passé. Des photos nous aident à répondre vite.', casePiece: 'Pièce', caseKind: 'Ce qu’il vous faut',
+      caseKinds: { repair: 'Une réparation', resize: 'Une mise à taille', return: 'Un retour', other: 'Autre chose' }, caseNote: 'Ce qui s’est passé', casePhotos: 'Photos, jusqu’à 3', casePicked: '{n} photo(s) sur 3 ajoutée(s)',
+      caseSend: 'Envoyer', caseNeedNote: 'Dites-nous ce qui s’est passé.', casePhotoBad: 'Cette photo ne peut pas être utilisée. Essayez-en une autre.', caseSent: 'Merci. Nous répondrons ici, en général d’ici deux jours ouvrables.',
+      caseStatus: { new: 'Envoyée le {d}. Nous répondrons ici.', agreed: 'Acceptée le {d}. Envoyez-nous la pièce.', received: 'Pièce reçue le {d}.', fixed: 'Réparée le {d}.', sent: 'Renvoyée le {d}.', closed: 'Fermée le {d}.', declined: 'Nous ne pouvons pas nous en charger ({d}).' },
+      caseReply: 'Notre note : {r}', caseTooMany: 'Vous en avez envoyé plusieurs aujourd’hui. Écrivez-nous si c’est urgent.',
+      callsTitle: 'Parlons-en', callsText: 'Réservez un appel vidéo ou téléphonique de {n} minutes au moment qui vous convient. Les heures sont dans votre fuseau horaire ({tz}).', callVideo: 'Appel vidéo', callPhone: 'Appel téléphonique',
+      callNote: 'De quoi aimeriez-vous parler ? (facultatif)', callBook: 'Réserver {t}', callBooked: 'Votre {k} avec nous : {t}', callJoin: 'Rejoindre l’appel', callWe: 'Nous vous appellerons à cette heure-là.', callUs: 'Notre numéro : {p}',
+      callCancel: 'Annuler l’appel', callCancelled: 'Votre appel est annulé.', callIcs: 'Ajouter au calendrier', callTaken: 'Ce créneau vient d’être pris. Choisissez-en un autre.', callNone: 'Aucun créneau libre pour le moment. Écrivez-nous et nous en trouverons un.',
+      callThanks: 'C’est réservé. Au plaisir de vous parler.', callYourVisit: 'Notre visite : {t}', callYourMeet: 'Notre {k} avec vous : {t}',
+      stockTitle: 'Pour votre boutique', stockText: 'Des photos et des textes pour les pièces que vous avez en boutique, pour votre vitrine, votre site et vos publications. Sans nom de fournisseur.',
+      stockCopy: 'Copier le texte', stockCopied: 'Copié', stockSave: 'Enregistrer la photo', stockCard: 'Imprimer le carton de comptoir',
+      stockLine: 'Les diamants créés en laboratoire ont la même composition, la même dureté et le même éclat que les diamants extraits de mines.',
+      cardTitle: 'Diamants créés en laboratoire', cardText: 'Les diamants de ces bijoux sont créés en laboratoire. Ils ont les mêmes propriétés chimiques, physiques et optiques que les diamants extraits de mines et sont classés de la même façon.',
     },
   };
   const L = () => T[lang || 'en'];
@@ -219,7 +249,7 @@
     const priceRow = isCustomer ? (custPrice(d) ? [h('span', { class: 'price', text: custPrice(d) })] : [])
       : data.prices && d.price ? [h('span', { class: 'price', text: money(d.price, data.currency) }), d.shop ? h('span', { class: 'shopprice', text: t('shopAbout', { p: money(d.shop, 'GBP') }) }) : null] : [];
     const r = req.get(d.id); const first = (d.photos || [])[0];
-    const badges = [!isCustomer && d.best ? h('span', { class: 'badge best', text: t('best') }) : null, !isCustomer && !isSignup && d.ready ? h('span', { class: 'badge ready', text: t('ready', { n: d.ready }) }) : null, d.video ? h('span', { class: 'badge vid', text: `▶ ${t('video')}` }) : null].filter(Boolean);
+    const badges = [!isCustomer && d.exclusive ? h('span', { class: 'badge excl', text: t('excl') }) : null, !isCustomer && d.best ? h('span', { class: 'badge best', text: t('best') }) : null, !isCustomer && !isSignup && d.ready ? h('span', { class: 'badge ready', text: t('ready', { n: d.ready }) }) : null, d.video ? h('span', { class: 'badge vid', text: `▶ ${t('video')}` }) : null].filter(Boolean);
     return h('button', { type: 'button', class: 'card', 'aria-label': t('openIt', { label: label(d) }), onclick: () => openDesign(d) },
       !first && d.video ? videoBox(d, false) : photoBox(first, label(d), false),
       h('span', { class: 'card-in' }, badges.length ? h('span', { class: 'badges' }, ...badges) : null, h('span', { class: 'code', text: d.code }), descOf(d) ? h('span', { class: 'desc', text: descOf(d) }) : null, ...priceRow, r ? h('span', { class: 'inreq', text: t('inReq', { n: r.qty }) }) : null));
@@ -314,8 +344,8 @@
   }
   // the grading reports of a line's pieces, each with a link to check it on the lab's own website
   function certLine(l) {
-    if (!(l.certs || []).length) return null;
-    return h('span', { class: 'certs' }, ...l.certs.flatMap((c, i) => [i ? ' · ' : null, `${c.lab} ${c.no}`, c.url ? [' ', h('a', { href: c.url, target: '_blank', rel: 'noopener', 'aria-label': t('certAria', { lab: c.lab, no: c.no }) }, t('certCheck'))] : null]));
+    const cs = l.certs || [], hs = l.huid || []; if (!cs.length && !hs.length) return null;
+    return h('span', { class: 'certs' }, ...cs.flatMap((c, i) => [i ? ' · ' : null, `${c.lab} ${c.no}`, c.url ? [' ', h('a', { href: c.url, target: '_blank', rel: 'noopener', 'aria-label': t('certAria', { lab: c.lab, no: c.no }) }, t('certCheck'))] : null]), hs.length ? `${cs.length ? ' · ' : ''}HUID ${hs.join(', ')}` : null);
   }
   function sums(rows) { return h('dl', { class: 'sums' }, ...rows.filter(Boolean).flatMap(([k, v, tot]) => [h('dt', { class: tot ? 'tot' : null, text: k }), h('dd', { class: tot ? 'tot' : null, text: v })])); }
   function msgLine(key) { const m = ui.msg[key]; return m ? h('p', { class: `req-msg ${m.tone || ''}`, role: 'status', text: m.text }) : null; }
@@ -386,7 +416,7 @@
     const pics = (o.photos || []).length ? h('div', { class: 'finished' }, h('h4', { text: t('photosTitle') }), h('div', { class: 'thumbs' }, ...o.photos.map((p, i) => h('a', { href: img(p.id), target: '_blank', rel: 'noopener' }, h('img', { src: img(p.thumb || p.id), alt: t('photoN', { n: i + 1 }), loading: 'lazy' }))))) : null;
     return h('article', { class: 'doc', id: `order-${o.id}` },
       h('header', { class: 'doc-head' }, h('h3', { text: t('order', { n: o.number }) }), h('span', { class: 'count', text: day(o.date) })),
-      track, h('p', { class: 'state', text: orderState(o) }), makeSteps(o), ship, cad, pics, soldBox(o), linesTable(o, false), sums(rows), againBox(o));
+      track, h('p', { class: 'state', text: orderState(o) }), makeSteps(o), ship, cad, pics, soldBox(o), linesTable(o, false), sums(rows), againBox(o), caseBox(o));
   }
   // while it's being made: the steps done so far, with their dates, and the ones still to come
   function makeSteps(o) {
@@ -433,6 +463,132 @@
     box.replaceChildren(h('h2', { text: t('mineTitle') }), ...openKits.map(kitCard), ...m.orders.filter((o) => o.status !== 'delivered' || o.askSold).map(orderCard), ...m.quotes.map(quoteCard), ...m.orders.filter((o) => o.status === 'delivered' && !o.askSold).map(orderCard), ...doneKits.map(kitCard));
     box.hidden = false;
     if (focus) { const f = $(focus); if (f) { f.focus(); try { if (sel != null && f.setSelectionRange) f.setSelectionRange(sel, sel); } catch { /* not a text field */ } } }
+  }
+
+  /* ---------- quantity breaks, on the price list ---------- */
+  function breaksNote() { const b = (data && data.breaks) || []; return b.length ? ' ' + t('breaks', { list: b.map((x) => t('breakItem', { p: num(x.pct), n: x.min })).join(', ') }) : ''; }
+
+  /* ---------- a repair, resize or return of a delivered piece ---------- */
+  // photos are made small on the phone before they're sent: 1280 px on the long side, as JPEG
+  async function smallPhoto(file) {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    for (const q of [0.82, 0.7, 0.55]) { const url = c.toDataURL('image/jpeg', q); const b64 = url.slice(url.indexOf(',') + 1); if (b64.length <= 540000) return b64; }
+    throw new Error('too big');
+  }
+  function caseBox(o) {
+    const list = o.cases || []; if (!o.report && !list.length) return null;
+    const key = 'case:' + o.id; const names = L().caseKinds; const st = L().caseStatus;
+    const items = list.map((c) => h('li', { class: 'case' }, h('p', null, h('b', { text: `${names[c.kind] || names.other}: ` }), (o.lines[c.line] || {}).desc || ''), c.note ? h('p', { class: 'notes', text: c.note }) : null,
+      h('p', { class: c.status === 'closed' || c.status === 'sent' ? 'done-line' : 'count', text: (st[c.status] || st.new).replace('{d}', day((c.steps || {})[c.status] || c.at)) }), c.reply ? h('p', { class: 'notes', text: t('caseReply', { r: c.reply }) }) : null,
+      (c.photos || []).length ? h('div', { class: 'thumbs' }, ...c.photos.map((id, i) => h('a', { href: img(id), target: '_blank', rel: 'noopener' }, h('img', { src: img(id), alt: `${names[c.kind] || ''} ${i + 1}`, loading: 'lazy' })))) : null));
+    const head = h('h4', { text: t('caseTitle') });
+    if (!o.report) return h('div', { class: 'casebox' }, head, h('ul', { class: 'cases' }, ...items));
+    if (ui.caseOpen !== o.id) return h('div', { class: 'casebox' }, head, items.length ? h('ul', { class: 'cases' }, ...items) : null, msgLine(key), h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn line', onclick: () => { ui.caseOpen = o.id; ui.msg[key] = null; renderMine(); const f = $(`cs-${o.id}-line`); if (f) f.focus(); } }, t('caseOpen'))));
+    const pics = ui.casePics[o.id] || [];
+    const sel = ui.caseSel[o.id] || (ui.caseSel[o.id] = { line: '0', kind: 'repair' });
+    const line = h('select', { id: `cs-${o.id}-line`, onchange: (e) => { sel.line = e.target.value; } }, ...o.lines.map((l, i) => h('option', { value: String(i), selected: String(i) === sel.line }, l.desc)));
+    const kind = h('select', { id: `cs-${o.id}-kind`, onchange: (e) => { sel.kind = e.target.value; } }, ...Object.entries(names).map(([k, v]) => h('option', { value: k, selected: k === sel.kind }, v)));
+    const warn = msgLine(key);
+    const note = h('textarea', { id: `cs-${o.id}-note`, rows: '3', maxlength: '1000' }); note.value = ui.note[key] || ''; note.addEventListener('input', () => { ui.note[key] = note.value; if (warn && ui.msg[key] && ui.msg[key].tone === 'bad') { ui.msg[key] = null; warn.remove(); } });
+    const picked = h('p', { class: 'count', role: 'status', text: pics.length ? t('casePicked', { n: pics.length }) : '' });
+    const file = h('input', { type: 'file', accept: 'image/*', multiple: true, id: `cs-${o.id}-pics`, onchange: async (e) => {
+      for (const f of [...e.target.files].slice(0, 3 - pics.length)) { try { pics.push(await smallPhoto(f)); } catch { ui.msg[key] = { tone: 'bad', text: t('casePhotoBad') }; } }
+      ui.casePics[o.id] = pics; e.target.value = ''; renderMine();
+    } });
+    return h('div', { class: 'casebox' }, head, items.length ? h('ul', { class: 'cases' }, ...items) : null, h('p', { class: 'count', text: t('caseIntro') }),
+      h('div', { class: 'who' }, h('label', { class: 'fld', for: `cs-${o.id}-line` }, t('casePiece'), line), h('label', { class: 'fld', for: `cs-${o.id}-kind` }, t('caseKind'), kind)),
+      h('label', { class: 'fld', for: `cs-${o.id}-note` }, t('caseNote'), note),
+      pics.length < 3 ? h('label', { class: 'fld', for: `cs-${o.id}-pics` }, t('casePhotos'), file) : null, picked,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn mail', disabled: ui.busy === key, onclick: async () => {
+        if (note.value.trim().length < 3) { ui.msg[key] = { tone: 'bad', text: t('caseNeedNote') }; renderMine(); return; }
+        ui.busy = key; ui.msg[key] = null; renderMine();
+        try {
+          const r = await post(`case/${token}/${encodeURIComponent(o.id)}`, { line: Number(line.value), kind: kind.value, note: note.value.trim(), photos: pics });
+          ui.busy = '';
+          if (r.ok) { ui.caseOpen = ''; ui.note[key] = ''; delete ui.casePics[o.id]; delete ui.caseSel[o.id]; ui.msg[key] = { tone: 'good', text: t('caseSent') }; await load(true); return; }
+          ui.msg[key] = { tone: 'bad', text: r.status === 429 ? t('caseTooMany') : r.body.error === 'photo' ? t('casePhotoBad') : t('tryAgain') };
+        } catch { ui.busy = ''; ui.msg[key] = { tone: 'bad', text: t('tryAgain') }; }
+        renderMine();
+      } }, ui.busy === key ? t('sending') : t('caseSend')), h('button', { type: 'button', class: 'btn line', onclick: () => { ui.caseOpen = ''; delete ui.casePics[o.id]; delete ui.caseSel[o.id]; renderMine(); } }, t('cancel'))), warn);
+  }
+
+  /* ---------- a call booked from the page, in the shop's own time ---------- */
+  const tzName = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
+  const whenText = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(locale(), { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }); };
+  const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  function icsFor(c) {
+    const st = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); const end = new Date(Date.parse(c.at) + (c.length || 30) * 60000).toISOString();
+    const co = (data.company && data.company.name) || 'Ark Diamond'; const what = c.kind === 'call' ? t('callPhone') : t('callVideo');
+    const esc = (v) => String(v || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ark Diamond//Calls//EN', 'BEGIN:VEVENT', `UID:${c.id}@arkdiamond`, `DTSTAMP:${st(new Date().toISOString())}`, `DTSTART:${st(c.at)}`, `DTEND:${st(end)}`, `SUMMARY:${esc(`${what}, ${co}`)}`, ...(c.link ? [`URL:${c.link}`, `LOCATION:${esc(c.link)}`] : []), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  }
+  function renderCalls() {
+    const box = $('calls'); const m = data && data.mine; const cl = m && m.calls;
+    if (isCustomer || isSignup || !cl || (!cl.on && !(cl.upcoming || []).length)) { box.hidden = true; box.replaceChildren(); return; }
+    const key = 'call'; const up = (cl.upcoming || []).filter((c) => c.status === 'planned'); const mine = up.find((c) => c.mine);
+    const out = [h('h2', { text: t('callsTitle') })];
+    for (const c of up) {
+      const k = c.kind === 'call' ? t('callPhone') : c.kind === 'visit' ? '' : t('callVideo');
+      const line = c.mine ? t('callBooked', { k: k.toLowerCase(), t: whenText(c.at) }) : c.kind === 'visit' ? t('callYourVisit', { t: whenText(c.at) }) : t('callYourMeet', { k: k.toLowerCase(), t: whenText(c.at) });
+      const ics = new Blob([icsFor(c)], { type: 'text/calendar' });
+      out.push(h('article', { class: 'doc call', id: `call-${c.id}` }, h('p', { class: 'state', text: line }),
+        c.mine && c.kind === 'video' && c.link ? h('p', null, h('a', { class: 'btn mail', href: c.link, target: '_blank', rel: 'noopener' }, t('callJoin'))) : null,
+        c.mine && c.kind === 'call' ? h('p', { class: 'count', text: [t('callWe'), c.phone ? t('callUs', { p: c.phone }) : ''].filter(Boolean).join(' ') }) : null,
+        h('div', { class: 'row' }, h('a', { class: 'btn line', href: URL.createObjectURL(ics), download: 'call.ics' }, t('callIcs')),
+          c.mine ? h('button', { type: 'button', class: 'btn line', disabled: ui.busy === key, onclick: async () => { if (await act(key, `book/${token}`, { cancel: c.id })) { ui.msg[key] = { tone: 'good', text: t('callCancelled') }; renderCalls(); } } }, t('callCancel')) : null)));
+    }
+    if (cl.on && !mine) {
+      const slots = cl.slots || [];
+      if (!slots.length) out.push(h('p', { class: 'count', text: t('callNone') }));
+      else {
+        const days = [...new Set(slots.map(dayKey))]; if (!days.includes(ui.callDay)) ui.callDay = days[0];
+        const note = h('textarea', { id: 'call-note', rows: '2', maxlength: '500' }); note.value = ui.note[key] || ''; note.addEventListener('input', () => { ui.note[key] = note.value; });
+        out.push(h('p', { text: t('callsText', { n: cl.length, tz: tzName() }) }),
+          h('div', { class: 'radios' }, ...[['video', t('callVideo')], ['call', t('callPhone')]].map(([v, l]) => { const r = h('input', { type: 'radio', name: 'callkind', id: `ck-${v}`, value: v, checked: ui.callKind === v }); r.addEventListener('change', () => { ui.callKind = v; }); return h('label', { for: `ck-${v}` }, r, l); })),
+          h('div', { class: 'cats days', role: 'group' }, ...days.map((dk) => h('button', { type: 'button', class: 'cat', 'aria-pressed': String(dk === ui.callDay), onclick: () => { ui.callDay = dk; renderCalls(); } }, new Date(dk + 'T12:00:00').toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })))),
+          h('div', { class: 'slots' }, ...slots.filter((x) => dayKey(x) === ui.callDay).map((x) => { const tm = new Date(x).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }); return h('button', { type: 'button', class: 'slot', 'aria-label': t('callBook', { t: whenText(x) }), disabled: ui.busy === key, onclick: async () => {
+            ui.busy = key; ui.msg[key] = null; renderCalls();
+            try {
+              const r = await post(`book/${token}`, { at: x, kind: ui.callKind, note: note.value.trim() });
+              ui.busy = '';
+              if (r.ok) { ui.note[key] = ''; ui.msg[key] = { tone: 'good', text: t('callThanks') }; await load(true); return; }
+              ui.msg[key] = { tone: 'bad', text: r.status === 409 ? t('callTaken') : t('tryAgain') }; if (r.status === 409) await load(true);
+            } catch { ui.busy = ''; ui.msg[key] = { tone: 'bad', text: t('tryAgain') }; }
+            renderCalls();
+          } }, tm); })),
+          h('label', { class: 'fld', for: 'call-note' }, t('callNote'), note));
+      }
+    }
+    out.push(msgLine(key));
+    box.replaceChildren(...out); box.hidden = false;
+  }
+
+  /* ---------- photos and words for the pieces the shop stocks, and a counter card ---------- */
+  function caption(d) { return `${d.code}. ${descOf(d)}. ${t('stockLine')}`.replace(/\.\. /g, '. '); }
+  async function savePhoto(p, name) {
+    try {
+      const r = await fetch(img(p.id), { credentials: 'omit' }); if (!r.ok) throw new Error(String(r.status)); const blob = await r.blob();
+      const file = new File([blob], `${name.replace(/[^A-Za-z0-9-]+/g, '-')}.jpg`, { type: blob.type || 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+      const a = h('a', { href: URL.createObjectURL(blob), download: file.name }); document.body.append(a); a.click(); a.remove();
+    } catch { /* cancelled, or the photo could not load */ }
+  }
+  function renderStock() {
+    const box = $('stockist'); const m = data && data.mine; const ids = (m && m.stocked) || [];
+    const list = ids.map((id) => data.designs.find((d) => d.id === id)).filter(Boolean);
+    if (isCustomer || isSignup || !list.length) { box.hidden = true; box.replaceChildren(); return; }
+    box.replaceChildren(h('h2', { text: t('stockTitle') }), h('p', { text: t('stockText') }),
+      h('div', { class: 'stock-grid' }, ...list.slice(0, 24).map((d) => {
+        const p = (d.photos || [])[0]; const cap = caption(d); const said = h('span', { class: 'count', role: 'status' });
+        return h('article', { class: 'stock' }, photoBox(p, label(d), false), h('p', { class: 'notes', text: cap }),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn line', onclick: async () => { try { await navigator.clipboard.writeText(cap); said.textContent = t('stockCopied'); } catch { said.textContent = cap; } } }, t('stockCopy')), p ? h('button', { type: 'button', class: 'btn line', onclick: () => savePhoto(p, d.code) }, t('stockSave')) : null, said));
+      })),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn line', id: 'card-print', onclick: () => {
+        const card = $('counter-card'); card.replaceChildren(h('h1', { text: t('cardTitle') }), h('p', { text: t('cardText') }), data.shop && data.shop.name ? h('p', { class: 'card-shop', text: data.shop.name }) : null);
+        document.body.classList.add('print-card'); const done = () => { document.body.classList.remove('print-card'); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); window.print(); setTimeout(done, 60000);
+      } }, t('stockCard'))));
+    box.hidden = false;
   }
 
   /* ---------- the customer view, set up by the shop ---------- */
@@ -596,10 +752,10 @@
       const w = L().custTax[data.currency] || L().custTax.other;
       note.textContent = data.prices ? t('noteCust', { cur: L().cur[data.currency] || data.currency, tax: data.tax ? t('noteCustTax', { p: num(data.tax), w }) : '' }) : ''; note.hidden = !data.prices;
     } else {
-      note.textContent = data.prices ? t('notePrices', { tax: taxWord(data.currency), rates: data.ratesAt ? t('noteRates', { date: day(data.ratesAt) }) : '' }) + (r && r.markup ? t('noteRetail', { m: num(r.markup), v: num(r.vat) }) : '') : t('noteAsk');
+      note.textContent = data.prices ? t('notePrices', { tax: taxWord(data.currency), rates: data.ratesAt ? t('noteRates', { date: day(data.ratesAt) }) : '' }) + (r && r.markup ? t('noteRetail', { m: num(r.markup), v: num(r.vat) }) : '') + breaksNote() : t('noteAsk');
       note.hidden = false;
     }
-    renderSignup(); renderMine(); renderGrid(); renderCview(); renderKit(); renderNews(); renderContact(); renderBar();
+    renderSignup(); renderMine(); renderCalls(); renderGrid(); renderCview(); renderStock(); renderKit(); renderNews(); renderContact(); renderBar();
     const gh = $('grid-head'); gh.textContent = t('suDesigns'); gh.hidden = !(isSignup && data.designs.length);
     $('foot').replaceChildren(...(isCustomer ? [h('p', { text: [shopName, t('custFoot')].filter(Boolean).join('. ') })] : [h('p', { text: [co.name, co.address].filter(Boolean).join(', ') }), data.publishedAt ? h('p', { text: t('published', { date: day(data.publishedAt) }) }) : null]));
     if ($('req').open) renderReq();
@@ -627,6 +783,7 @@
       if (!again) { if (data.lang === 'fr' || data.lang === 'en') lang = store.get('ark-lang') || data.lang; else lang = store.get('ark-lang') || lang; }
       for (const id of [...req.keys()]) if (!data.designs.some((d) => d.id === id)) req.delete(id);
       render();
+      if (!again && wantDesign) { const d = data.designs.find((x) => x.id === wantDesign); if (d) openDesign(d); }
     } catch { if (!again) problem('failed', true); }
   }
 

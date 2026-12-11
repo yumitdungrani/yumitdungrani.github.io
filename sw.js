@@ -1,7 +1,9 @@
 /* Ark Diamond app: lets it open from the home screen with a weak signal.
    The app's own files: fresh from the network first, the saved copy when offline.
-   Fonts and the QR library are kept once fetched. Records from the database are never stored here. */
-const CACHE = 'ark-diamond-5f09e96178';
+   Fonts and the QR library are kept once fetched. Records from the database are never stored here.
+   It also shows the phone alerts the link service sends (a shop opened its link, asked for a quote, booked a call…);
+   tapping one opens the app. */
+const CACHE = 'ark-diamond-47ae708595';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'bridge.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const KEEP = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com)\//;
 
@@ -35,4 +37,23 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(req, { ignoreSearch: true }).then((m) => m || (req.mode === 'navigate' ? caches.match('index.html') : undefined)))
   );
+});
+
+// Phone alerts: a short note from the link service. Tapping it opens the app (or brings it forward) at Today.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+  const title = String(d.title || 'Ark Diamond').slice(0, 80);
+  const tag = String(d.tag || 'ark').slice(0, 40);
+  e.waitUntil(self.registration.showNotification(title, { body: String(d.body || '').slice(0, 240), tag, renotify: true, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: String(d.url || './#today') } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const target = new URL(String((e.notification.data && e.notification.data.url) || './#today'), self.registration.scope);
+  if (target.origin !== self.location.origin) return;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => c.url.startsWith(self.registration.scope));
+    if (open) return open.focus().then((c) => (c && 'navigate' in c ? c.navigate(target.href).catch(() => c) : c));
+    return self.clients.openWindow(target.href);
+  }));
 });

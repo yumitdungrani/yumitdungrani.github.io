@@ -259,8 +259,8 @@ function buyerStateOf(buyer, b) {
 function gstFor(buyer, b) { const st = buyerStateOf(buyer, b); return { pct: GST_JEWELLERY, kind: st && st === sellerState() ? 'local' : 'igst', state: st }; }
 const gstOn = (o) => !!(o && o.gst && Number(o.gst.pct) > 0 && o.currency === 'INR');
 const gstLabel = (g) => (g.kind === 'local' ? `CGST ${pdfN(g.pct / 2)}% + SGST ${pdfN(g.pct / 2)}%` : `IGST ${pdfN(g.pct)}%`);
-const DEFAULT_TRADE = { iec: '', gstin: '', lut: '', beneficiary: '', bankName: '', bankBranch: '', accountNo: '', ifsc: '', swift: '', adCode: '', piPrefix: 'AD/PI', port: 'Mumbai, India', paymentTerms: '50% advance by bank transfer to confirm the order. Balance before dispatch, after we send photos and certificates of the finished pieces.' };
-const DEFAULT_PRICING = { gold24: '', silver: '', wastage: 5, margin: 20, round: 5, rates: { GBP: '', USD: '', EUR: '', CAD: '', AED: '' }, ratesAt: '', retailMarkup: 2.5, retailVat: 20, retailRound: 5, roundINR: 10 };
+const DEFAULT_TRADE = { iec: '', gstin: '', lut: '', beneficiary: '', bankName: '', bankBranch: '', accountNo: '', ifsc: '', swift: '', adCode: '', piPrefix: 'AD/PI', port: 'Mumbai, India', paymentTerms: '50% advance by bank transfer to confirm the order. Balance before dispatch, after we send photos and certificates of the finished pieces.', realiseMonths: 9 };
+const DEFAULT_PRICING = { gold24: '', silver: '', wastage: 5, margin: 20, round: 5, rates: { GBP: '', USD: '', EUR: '', CAD: '', AED: '' }, ratesAt: '', retailMarkup: 2.5, retailVat: 20, retailRound: 5, roundINR: 10, breaks: [] };
 const GMAIL = 'Gmail';
 // Replies from Gmail: addresses on these free providers are matched one by one, never by domain
 const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.uk', 'ymail.com', 'hotmail.com', 'hotmail.co.uk', 'outlook.com', 'live.com', 'live.co.uk', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com', 'btinternet.com', 'sky.com', 'virginmedia.com', 'talktalk.net', 'protonmail.com', 'proton.me', 'mail.com', 'gmx.com', 'gmx.co.uk', 'zoho.com']);
@@ -406,6 +406,9 @@ const ICONS = {
   meet: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   trend: '<path d="M4 16.5l5-5 4 4 7-7"/><path d="M15 8.5h5v5"/>',
+  tool: '<path d="M14.5 4.2a4.5 4.5 0 0 0 5.3 5.3l-2.2-2.2.3-2.2 2.2-.3M14.5 4.2l2.6 2.6M14.6 9.4 5.3 18.7a1.8 1.8 0 0 1-2.5-2.5l9.3-9.3"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
+  tag: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0z"/><circle cx="8.2" cy="8.2" r="1.4"/>',
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7h7M9 11h.01M12 11h.01M15 11h.01M9 14.5h.01M12 14.5h.01M15 14.5h.01M9 18h.01M12 18h.01M15 18h.01"/>',
 };
 const ico = (n, cls = 'svg') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -431,6 +434,11 @@ const S = {
   research: new Map(),
   meetings: new Map(),
   requests: new Map(),
+  jobs: new Map(),
+  stones: new Map(),
+  exclusiveDoc: null,
+  cases: new Map(),
+  push: new Map(),
   team: [],
   teamState: 'idle',
   me: null,
@@ -493,6 +501,10 @@ function settings() {
     signup: { token: '', ...(s.signup && typeof s.signup === 'object' ? s.signup : {}) },
     news: { snoozeUntil: '', ...(s.news && typeof s.news === 'object' ? s.news : {}) },
     canva: { on: false, ...(s.canva && typeof s.canva === 'object' ? s.canva : {}) },
+    // phone alerts: which events ping your phone, and the hours they stay quiet (India time)
+    alerts: { opens: true, requests: true, accepted: true, signups: true, bookings: true, problems: true, quietFrom: '22:00', quietTo: '07:00', ...(s.alerts && typeof s.alerts === 'object' ? s.alerts : {}) },
+    // video calls shops can book from their page: the days and hours you take them, India time
+    booking: { on: false, days: [1, 2, 3, 4, 5, 6], from: '14:00', to: '18:00', length: 30, leadHours: 12, aheadDays: 14, link: '', ...(s.booking && typeof s.booking === 'object' ? s.booking : {}) },
     sampleKit: { on: false, designIds: [], price: '', credit: true, ...(s.sampleKit && typeof s.sampleKit === 'object' ? s.sampleKit : {}) },
     launch: s.launch && typeof s.launch === 'object' ? s.launch : {},
     photoClean: s.photoClean !== false,
@@ -543,7 +555,7 @@ async function setFocus(next) {
 }
 
 /* ================= data layer ================= */
-function mapFor(coll) { return { campaigns: S.campaigns, businesses: S.businesses, quotes: S.quotes, samples: S.samples, broadcasts: S.broadcasts, posts: S.posts, orders: S.orders, prices: S.prices, trips: S.trips, inbox: S.inbox, places: S.places, research: S.research, meetings: S.meetings, requests: S.requests }[coll] || null; }
+function mapFor(coll) { return { campaigns: S.campaigns, businesses: S.businesses, quotes: S.quotes, samples: S.samples, broadcasts: S.broadcasts, posts: S.posts, orders: S.orders, prices: S.prices, trips: S.trips, inbox: S.inbox, places: S.places, research: S.research, meetings: S.meetings, requests: S.requests, jobs: S.jobs, stones: S.stones, cases: S.cases, push: S.push }[coll] || null; }
 function deepMerge(base, patch) {
   const out = { ...(base || {}) };
   for (const [k, v] of Object.entries(patch || {})) {
@@ -1193,8 +1205,8 @@ function meetingItem(m) {
     <div class="title-row"><button class="linkish" data-act="open-biz" data-id="${esc(b.id)}">${esc(b.name)}</button></div>
     <div class="meta"><span class="ch">${ico(kind[2])}${esc(kind[1])}</span><span>${esc(meetingWhen(d))}</span>${there ? `<span>${esc(there)} in ${esc(b.city || b.country)}</span>` : ''}</div>
     ${m.place ? `<div class="meta"><span>${esc(m.place)}</span></div>` : ''}${m.note ? `<div class="sub">${esc(m.note)}</div>` : ''}
-    <div class="tags">${tag}${m.by ? `<span class="chip">Booked by ${esc(m.by)}</span>` : ''}</div>
-  </div><div class="actions">${planned && (past || isToday) ? `<button type="button" class="btn small primary" data-act="meeting-done" data-id="${esc(m.id)}">${ico('check')}Done</button>` : planned ? cal : ''}${moreMenu('mt:' + m.id, extra)}</div></div>`;
+    <div class="tags">${tag}${m.via === 'page' ? `<span class="chip accent">${ico('spark')}Booked on their page</span>` : ''}${m.cancelledBy === 'shop' ? '<span class="chip">They cancelled</span>' : ''}${m.by ? `<span class="chip">Booked by ${esc(m.by)}</span>` : ''}</div>
+  </div><div class="actions">${m.via === 'page' && !m.ack && planned ? `<button type="button" class="btn small primary" data-act="meeting-ack" data-id="${esc(m.id)}">${ico('check')}Seen</button>` : ''}${planned && (past || isToday) ? `<button type="button" class="btn small primary" data-act="meeting-done" data-id="${esc(m.id)}">${ico('check')}Done</button>` : planned ? cal : ''}${moreMenu('mt:' + m.id, extra)}</div></div>`;
 }
 function meetingsView() {
   const all = [...S.meetings.values()].filter((m) => S.businesses.get(m.businessId)).sort((a, b) => String(a.at).localeCompare(String(b.at)));
@@ -1203,6 +1215,7 @@ function meetingsView() {
   const open = all.filter((m) => m.status === 'planned' && Date.parse(m.at) < start.getTime()).reverse();
   const past = all.filter((m) => m.status !== 'planned').reverse().slice(0, 30);
   return `<header class="head"><div><h1>Meetings</h1><p>Shop visits, video calls and phone calls with your clients, in your time and theirs.</p></div><div class="actions"><button class="btn primary" data-act="meeting-new">${ico('plus')}Book a meeting</button></div></header>
+  ${bookingPanel()}
   ${open.length ? `<section class="section"><h2>How did they go? <span class="count">${open.length}</span></h2><div class="list">${open.map(meetingItem).join('')}</div></section>` : ''}
   <section class="section"><h2>Coming up <span class="count">${upcoming.length}</span></h2>${upcoming.length ? `<div class="list">${upcoming.map(meetingItem).join('')}</div>` : emptyBox("No meetings booked. Book one here or from a client's page.")}</section>
   ${past.length ? `<section class="section"><h2>Past <span class="count">${past.length}</span></h2><div class="list">${past.map(meetingItem).join('')}</div></section>` : ''}`;
@@ -1767,7 +1780,8 @@ async function quoteFromRequest(r) {
   const lines = reqItems(r).map((x) => {
     const d = S.prices.get(x.designId); const p = (d && d.inputs) || {}; const same = !reqMetal(x) || p.metal === x.metal;
     const desc = d ? localTerms(pcDesc(p), b.country) : String(x.code || 'Design');
-    return { desc: same ? desc : `${desc}, made in ${reqMetal(x)} (price to confirm)`, qty: Math.max(1, Number(x.qty) || 1), price: d && same ? calcPrice({ ...p }, rt).fx[cur] || '' : '', ...(d && same ? { designId: d.id } : {}) };
+    const qty = Math.max(1, Number(x.qty) || 1); const list = d && same ? calcPrice({ ...p }, rt).fx[cur] || 0 : 0;
+    return { desc: same ? desc : `${desc}, made in ${reqMetal(x)} (price to confirm)`, qty, price: list ? breakPrice(list, qty, cur) : '', ...(list ? { list } : {}), ...(d && same ? { designId: d.id } : {}) };
   });
   S.quoteDraft = { businessId: b.id, currency: cur, incoterm: 'DAP', validUntil: addDays(todayStr(), 14), lines: lines.length ? lines : [{ desc: '', qty: 1, price: '' }], shipping: '', notes: r.kind === 'reorder' && r.number ? `Reorder of ${r.number}${r.note ? `: ${String(r.note).slice(0, 300)}` : '.'}` : '', usdRate: fxUsd(cur) || '', requestId: r.id, landed: landedDefault(b) };
   if (lines.some((l) => !l.price)) toast('Some lines have no price yet: fill them in before you send the quote.');
@@ -1787,7 +1801,9 @@ function driftOf(doc) {
     const d = lineDesign(l); const qty = Number(l.qty) || 0, price = Number(l.price) || 0; if (!d || !qty || !price) continue;
     const p = d.inputs || {}; if (Number(p.fixed) > 0) continue;
     const c = calcPrice({ ...p }, r); if (!c.price || c.missingMetal) continue;
-    quoted += qty * price; now += (qty * c.price) / rate; cost += (qty * c.cost) / rate; margin += (qty * c.margin) / rate; ship += (qty * c.shipping) / rate; n++;
+    // a line at a quantity price keeps its discount at today's prices
+    const k = Number(l.list) > 0 ? price / Number(l.list) : 1;
+    quoted += qty * price; now += (qty * c.price * k) / rate; cost += (qty * c.cost) / rate; margin += (qty * c.margin) / rate; ship += (qty * c.shipping) / rate; n++;
   }
   if (!n || !quoted || !cost) return null;
   return { pct: round2((now / quoted - 1) * 100), quoted: round2(quoted), now: round2(now), marginNow: round2(((quoted - ship - cost) / cost) * 100), marginWas: round2((margin / cost) * 100), lines: n };
@@ -1813,7 +1829,7 @@ function driftItem({ kind, doc, b, x }) {
 // Today's prices on the lines that are your designs; the rest stay as they were.
 function repriceLines(lines, cur) {
   const r = savedRates();
-  return clone(lines || []).map((l) => { const d = lineDesign(l); const p = d ? d.inputs || {} : null; const v = p && !(Number(p.fixed) > 0) ? calcPrice({ ...p }, r).fx[cur] : 0; return v ? { ...l, price: v, designId: d.id } : l; });
+  return clone(lines || []).map((l) => { const d = lineDesign(l); const p = d ? d.inputs || {} : null; const v = p && !(Number(p.fixed) > 0) ? calcPrice({ ...p }, r).fx[cur] : 0; return v ? { ...l, price: breakPrice(v, l.qty, cur), list: v, designId: d.id } : l; });
 }
 
 /* ---------- quotes, samples, broadcasts, seasons ---------- */
@@ -1861,7 +1877,7 @@ function quoteText(q, b) {
   const lines = (q.lines || []).map((l, i) => `${i + 1}. ${l.desc}: ${l.qty} × ${num2(l.price)} = ${num2((Number(l.qty) || 0) * (Number(l.price) || 0))}`);
   return [`Quotation ${q.number}${co.name ? ` from ${co.name}` : ''}`, `For ${b.name}, ${[b.city, b.country].filter(Boolean).join(', ')}`,
     `Date ${fmtDate(String(q.createdAt || nowIso()).slice(0, 10))}${q.validUntil ? `, valid until ${fmtDate(q.validUntil)}` : ''}`, `Terms ${q.incoterm}, prices in ${q.currency}`, '',
-    ...lines, ...(Number(q.shipping) ? [`Shipping and insurance: ${num2(q.shipping)}`] : []), `Total: ${fmtMoney(quoteTotal(q), q.currency)}`,
+    ...lines, ...(breaksUsed(q.lines) ? [breaksText()] : []), ...(Number(q.shipping) ? [`Shipping and insurance: ${num2(q.shipping)}`] : []), `Total: ${fmtMoney(quoteTotal(q), q.currency)}`,
     ...(quoteGst(q) ? [`${gstLabel(q.gst)}: ${fmtMoney(quoteGst(q), q.currency)}`, `Total with GST: ${fmtMoney(round2(quoteTotal(q) + quoteGst(q)), q.currency)}`] : []), ...landedLines(q, b),
     ...(q.notes ? ['', q.notes] : []), ...(shopPage(b) && q.status !== 'draft' ? ['', `See it and accept it on your page: ${shopPage(b)}`] : []), '', [co.senderName, co.name].filter(Boolean).join(', ')].join('\n').trim();
 }
@@ -1873,7 +1889,7 @@ function quoteHtmlFile(q, b) {
 <p><b>For</b> ${e(b.name)}, ${e([b.city, b.country].filter(Boolean).join(', '))}${contactOf(b).person ? ' · ' + e(contactOf(b).person) : ''}<br><b>Date</b> ${e(fmtDate(String(q.createdAt || nowIso()).slice(0, 10)))}${q.validUntil ? ` · <b>Valid until</b> ${e(fmtDate(q.validUntil))}` : ''}<br><b>Terms</b> ${e(q.incoterm)} · prices in ${e(q.currency)}</p>
 <table><thead><tr><th>#</th><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th></tr></thead><tbody>${rows}
 ${Number(q.shipping) ? `<tr><td></td><td>Shipping and insurance</td><td></td><td></td><td class="n">${num2(q.shipping)}</td></tr>` : ''}<tr class="tot"><td></td><td>Total</td><td></td><td></td><td class="n">${e(fmtMoney(quoteTotal(q), q.currency))}</td></tr>${quoteGst(q) ? `<tr><td></td><td>${e(gstLabel(q.gst))}</td><td></td><td></td><td class="n">${e(fmtMoney(quoteGst(q), q.currency))}</td></tr><tr class="tot"><td></td><td>Total with GST</td><td></td><td></td><td class="n">${e(fmtMoney(round2(quoteTotal(q) + quoteGst(q)), q.currency))}</td></tr>` : ''}</tbody></table>${landedHtml(q, b)}
-${q.notes ? `<p class="notes">${e(q.notes)}</p>` : ''}${shopPage(b) && q.status !== 'draft' ? `<p><a href="${e(shopPage(b))}">See this quote and accept it on your page</a></p>` : ''}<p class="muted">Lab-grown diamonds. Prices exclude import duty and taxes in the destination country unless the terms are DDP.</p><p>${e(co.senderName || '')}</p></body></html>`;
+${breaksUsed(q.lines) ? `<p class="muted">${e(breaksText())}</p>` : ''}${q.notes ? `<p class="notes">${e(q.notes)}</p>` : ''}${shopPage(b) && q.status !== 'draft' ? `<p><a href="${e(shopPage(b))}">See this quote and accept it on your page</a></p>` : ''}<p class="muted">Lab-grown diamonds. Prices exclude import duty and taxes in the destination country unless the terms are DDP.</p><p>${e(co.senderName || '')}</p></body></html>`;
 }
 const trackUrl = (x) => (TRACK_URL[x.courier] && x.tracking ? TRACK_URL[x.courier] + encodeURIComponent(x.tracking) : '');
 function seasonWindow(x) { return { from: addDays(x.date, -PITCH_FROM), to: addDays(x.date, -PITCH_TO) }; }
@@ -2430,7 +2446,7 @@ function taxInvoicePdf(o) {
   const room = (h, withHead) => { if (y + h > BOTTOM) { top(false); if (withHead) thead(); } };
   thead();
   (o.lines || []).forEach((l, i) => {
-    const desc = pdfWrap(l.desc || 'Item', 'R', 8.8, COLS[1].w - 10); const rep = (l.certs || []).length ? pdfWrap(`Reports: ${certsText(l.certs)}`, 'R', 7.8, COLS[1].w - 10) : [];
+    const desc = pdfWrap(l.desc || 'Item', 'R', 8.8, COLS[1].w - 10); const rep = [...((l.certs || []).length ? pdfWrap(`Reports: ${certsText(l.certs)}`, 'R', 7.8, COLS[1].w - 10) : []), ...((l.huid || []).length ? pdfWrap(`HUID: ${l.huid.join(', ')}`, 'R', 7.8, COLS[1].w - 10) : [])];
     const h = (desc.length + rep.length) * 11 + 10; room(h, true); const ty = y + 13.5; const xl = x.lines[i] || {};
     pdf.text(xs[0] + 5, ty, String(i + 1), { size: 8.8, color: MUTED });
     desc.forEach((ln, k) => pdf.text(xs[1] + 5, ty + k * 11, ln, { size: 8.8, color: INK }));
@@ -3684,7 +3700,7 @@ const roundUp = (x, step) => (step > 0 ? Math.ceil(x / step - 1e-9) * step : Mat
 function fxFmt(cur, v) { if (cur === 'INR') return '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 }); const s = Number(v).toLocaleString('en-GB', { maximumFractionDigits: 2 }); const sym = (FX.find(([c]) => c === cur) || [])[1]; return sym ? sym + s : `${cur} ${s}`; }
 function pcInputs() {
   const pr = settings().pricing; const g = (k, d = '') => (k in S.pc ? S.pc[k] : d);
-  return { code: g('code'), metal: g('metal', 'silver925'), weight: g('weight'), wastage: g('wastage', pr.wastage), makingPerG: g('makingPerG'), setting: g('setting'), ct1: g('ct1'), rate1: g('rate1'), ct2: g('ct2'), rate2: g('rate2'), plating: g('plating'), cert: g('cert'), other: g('other'), margin: g('margin', pr.margin), shipping: g('shipping'), fixed: g('fixed'), fixedCur: g('fixedCur', 'INR'), buyer: g('buyer'), cur: g('cur') };
+  return { code: g('code'), metal: g('metal', 'silver925'), weight: g('weight'), wastage: g('wastage', pr.wastage), makingPerG: g('makingPerG'), setting: g('setting'), ct1: g('ct1'), rate1: g('rate1'), stone1: g('stone1'), ct2: g('ct2'), rate2: g('rate2'), stone2: g('stone2'), plating: g('plating'), cert: g('cert'), other: g('other'), margin: g('margin', pr.margin), shipping: g('shipping'), fixed: g('fixed'), fixedCur: g('fixedCur', 'INR'), buyer: g('buyer'), cur: g('cur') };
 }
 function pcRates() {
   const pr = settings().pricing; const g = (k, d) => (k in S.rt ? S.rt[k] : d);
@@ -3697,7 +3713,8 @@ function calcPrice(p, r) {
   const wastage = (metal * n(p.wastage)) / 100;
   const making = n(p.weight) * n(p.makingPerG);
   const setting = n(p.setting);
-  const diamonds = n(p.ct1) * n(p.rate1) + n(p.ct2) * n(p.rate2);
+  // a design linked to a parcel in your stone stock takes that parcel's cost a carat
+  const diamonds = n(p.ct1) * n(stoneRate(p.stone1, p.rate1)) + n(p.ct2) * n(stoneRate(p.stone2, p.rate2));
   const extras = n(p.plating) + n(p.cert) + n(p.other);
   const cost = metal + wastage + making + setting + diamonds + extras;
   const margin = (cost * n(p.margin)) / 100;
@@ -3721,6 +3738,705 @@ function pcDesc(p) {
   const ct = round2((Number(p.ct1) || 0) + (Number(p.ct2) || 0));
   return `${p.code ? `${p.code}: ` : ''}${METAL_SHORT[p.metal] || 'Jewellery'}${Number(p.weight) ? `, ${p.weight} g` : ''}${ct ? `, set with ${ct} ct laboratory-grown diamonds` : ''}`;
 }
+/* ================= phone alerts ================= */
+// The link service sends a short notification when a shop opens its link, asks for a quote, accepts one, signs up,
+// books a call or reports a problem. Web push: on iPhone it works in the app added to the Home Screen.
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && location.protocol === 'https:';
+const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const linkUrl = (path) => (trackBase() ? trackBase() + path : '');
+function b64uBytes(v) { const t = String(v).replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(t + '==='.slice((t.length + 3) % 4)); return Uint8Array.from(bin, (c) => c.charCodeAt(0)); }
+const bytesB64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function pushHere() { try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && (await reg.pushManager.getSubscription()); return sub ? sub.endpoint : ''; } catch { return ''; } }
+async function pushIdOf(endpoint) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint)); return 'p' + [...new Uint8Array(h)].slice(0, 12).map((x) => x.toString(16).padStart(2, '0')).join(''); }
+function deviceName() { const ua = navigator.userAgent; return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android phone' : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows computer' : 'Device'; }
+async function pushOn() {
+  if (!pushOk()) { toast(isIos() && !isStandalone() ? 'On iPhone, add the app to your Home Screen first, then open it from there.' : "This browser can't show alerts."); return; }
+  // the phone asks first, straight from the tap (iPhones allow the question only then), then the key is fetched
+  let perm = Notification.permission; try { if (perm !== 'granted') perm = await Notification.requestPermission(); } catch { perm = Notification.permission; }
+  if (perm !== 'granted') { toast('Alerts were not allowed. You can allow them in Settings, under Notifications.'); return; }
+  S.ui.pushBusy = true; render();
+  try {
+    const r = await fetch(linkUrl('/vapid')); const j = r.ok ? await r.json() : {};
+    if (!j.key) { toast("Phone alerts aren't ready on the server yet."); return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options && sub.options.applicationServerKey && bytesB64u(sub.options.applicationServerKey) !== j.key) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(j.key) });
+    const js = sub.toJSON(); const id = await pushIdOf(js.endpoint);
+    if (await write(() => Data.set('push', id, { endpoint: js.endpoint, keys: { p256dh: js.keys.p256dh, auth: js.keys.auth }, device: deviceName(), by: myName(), createdAt: nowIso() }))) { S.ui.pushHere = js.endpoint; toast('Alerts are on for this phone'); }
+  } catch { toast("Alerts couldn't be turned on here."); }
+  finally { S.ui.pushBusy = false; render(); }
+}
+async function pushTest(id) {
+  const code = newTrack(); if (!(await write(() => Data.update('push', id, { test: { code, at: nowIso(), sentAt: null } })))) return;
+  try {
+    const r = await fetch(linkUrl(`/pushtest/${encodeURIComponent(id)}/${code}`), { method: 'POST' }); const j = await r.json().catch(() => ({}));
+    toast(r.ok && j.ok ? 'Test alert sent. It should arrive in a few seconds.' : j.error === 'gone' ? 'That device no longer takes alerts. Remove it, then turn alerts on again there.' : j.error === 'not_ready' ? "Phone alerts aren't ready on the server yet." : "The test alert couldn't be sent.");
+  } catch { toast("The test alert couldn't be sent."); }
+}
+const ALERT_KINDS = [['opens', 'A shop opens its link'], ['requests', 'A quote request or a reorder'], ['accepted', 'A quote accepted or a drawing answered'], ['signups', 'A new shop signs up'], ['bookings', 'A call booked on their page'], ['problems', 'A return or repair asked for']];
+function alertsPanel() {
+  const st = settings().alerts; const devs = [...S.push.values()].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  if (pushOk() && S.ui.pushHere == null) { S.ui.pushHere = ''; pushHere().then((e) => { if (e !== S.ui.pushHere) { S.ui.pushHere = e; schedule(); } }); }
+  const here = S.ui.pushHere ? devs.find((d) => d.endpoint === S.ui.pushHere) : null;
+  return `<section class="section" id="sec-alerts"><h2>Phone alerts</h2><div class="panel">
+    <p class="hint" style="margin:0">A notification on your phone when a shop does something on its page, so you can answer while they're keen.</p>
+    ${!pushOk() ? `<div class="warnline">${ico('alert')}${isIos() && !isStandalone() ? 'On iPhone, alerts work in the app on your Home Screen: tap Share, then Add to Home Screen, and open Ark Diamond from there.' : "This browser can't show alerts. Use the app from your phone's Home Screen."}</div>` : here ? `<p style="margin:0">${ico('check')} Alerts are on for this ${esc(here.device || 'device')}.</p>` : `<div class="actions"><button type="button" class="btn primary" data-act="push-on" ${S.ui.pushBusy ? 'disabled' : ''}>${ico('bell')}${S.ui.pushBusy ? 'Turning on…' : 'Turn on alerts on this phone'}</button></div>`}
+    ${devs.length ? `<div class="list" id="push-devices">${devs.map((d) => `<div class="srow"><div class="stack"><div class="title-row"><b>${esc(d.device || 'Device')}</b>${S.ui.pushHere && d.endpoint === S.ui.pushHere ? '<span class="chip accent">This one</span>' : ''}</div><span class="sub">Added ${esc(fmtDate(String(d.createdAt || '').slice(0, 10)))}${d.by ? ` by ${esc(d.by)}` : ''}${d.failedAt ? '. The last alert to it failed' : ''}</span></div><div class="actions"><button type="button" class="btn small" data-act="push-test" data-id="${esc(d.id)}">Send a test</button>${confirmBtn('push:' + d.id, 'Remove', 'Tap again to remove', 'push-remove', `data-id="${esc(d.id)}"`)}</div></div>`).join('')}</div>` : ''}
+    <div class="checklist">${ALERT_KINDS.map(([k, label]) => `<label class="switch"><input type="checkbox" id="al-${k}" data-k="al.${k}" ${fv('al.' + k, st[k] !== false) ? 'checked' : ''}>${label}</label>`).join('')}</div>
+    <div class="grid2"><div class="field"><label for="al-quietFrom">Quiet from, India time</label><input class="input" type="time" id="al-quietFrom" data-k="al.quietFrom" value="${esc(fv('al.quietFrom', st.quietFrom))}"></div><div class="field"><label for="al-quietTo">Quiet until</label><input class="input" type="time" id="al-quietTo" data-k="al.quietTo" value="${esc(fv('al.quietTo', st.quietTo))}"></div></div>
+    <div class="actions"><button type="button" class="btn" data-act="alerts-save">${ico('check')}Save alert choices</button><span class="hint">Same time in both boxes: no quiet hours.</span></div>
+  </div></section>`;
+}
+async function saveAlerts() {
+  const st = settings().alerts; const next = { ...((S.settingsDoc && S.settingsDoc.alerts) || {}) };
+  for (const [k] of ALERT_KINDS) next[k] = !!fv('al.' + k, st[k] !== false);
+  const t = (v, d) => (/^\d{2}:\d{2}$/.test(String(v)) ? String(v) : d);
+  next.quietFrom = t(fv('al.quietFrom', st.quietFrom), '22:00'); next.quietTo = t(fv('al.quietTo', st.quietTo), '07:00');
+  if (await write(() => saveSettings({ alerts: next }))) { clearForm('al.'); toast('Alert choices saved'); }
+}
+
+/* ================= calls shops book from their page ================= */
+// You choose the days and hours (India time); the shop sees the free times in its own time and books one.
+const BOOK_DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
+function bookingLine(bk) {
+  const days = BOOK_DAYS.filter(([d]) => (bk.days || []).includes(d)).map(([, l]) => l);
+  return `Shops can book a ${bk.length}-minute call on ${days.length === 7 ? 'any day' : listAnd(days)}, ${bk.from}–${bk.to} India time, at least ${bk.leadHours} hours ahead and up to ${bk.aheadDays} days out.`;
+}
+function bookingPanel() {
+  const bk = settings().booking; const g = (k, d) => fv('bk.' + k, d);
+  if (!S.ui.bookOpen) return `<section class="section" id="sec-booking"><div class="panel"><div class="srow"><div class="stack"><b>Calls shops can book</b><span class="sub">${bk.on ? esc(bookingLine(bk)) : 'Let shops book a video or phone call from their page, in times you choose.'}</span></div><div class="actions"><button type="button" class="btn small" data-act="booking-open">${bk.on ? 'Change' : 'Set up'}</button></div></div></div></section>`;
+  const sel = (k, opts, cur, label) => `<div class="field"><label for="bk-${k}">${label}</label>${selectHtml(`bk-${k}`, `data-k="bk.${k}"`, opts, String(g(k, cur)))}</div>`;
+  return `<section class="section" id="sec-booking"><div class="panel"><h3>Calls shops can book</h3>
+    <label class="switch"><input type="checkbox" id="bk-on" data-k="bk.on" ${g('on', bk.on) ? 'checked' : ''}>Shops can book a call from their page</label>
+    <div class="field"><span class="lab">Days</span><div class="checklist days">${BOOK_DAYS.map(([d, l]) => `<label class="switch"><input type="checkbox" id="bk-d${d}" data-k="bk.d${d}" ${g('d' + d, (bk.days || []).includes(d)) ? 'checked' : ''}>${l}</label>`).join('')}</div></div>
+    <div class="grid2"><div class="field"><label for="bk-from">From, India time</label><input class="input" type="time" id="bk-from" data-k="bk.from" value="${esc(g('from', bk.from))}"></div><div class="field"><label for="bk-to">Until</label><input class="input" type="time" id="bk-to" data-k="bk.to" value="${esc(g('to', bk.to))}"></div>
+      ${sel('length', [['15', '15 minutes'], ['20', '20 minutes'], ['30', '30 minutes'], ['45', '45 minutes'], ['60', '1 hour']], bk.length, 'Each call')}
+      ${sel('leadHours', [['2', '2 hours'], ['4', '4 hours'], ['12', '12 hours'], ['24', '1 day'], ['48', '2 days']], bk.leadHours, 'Notice you need')}
+      ${sel('aheadDays', [['7', '1 week'], ['14', '2 weeks'], ['21', '3 weeks'], ['30', 'A month']], bk.aheadDays, 'Bookable up to')}
+      <div class="field"><label for="bk-link">Video call link</label><input class="input" type="url" id="bk-link" data-k="bk.link" value="${esc(g('link', bk.link || ''))}" placeholder="https://meet.google.com/…"></div></div>
+    <p class="hint" style="margin:0">The shop picks video or phone. A video booking shows them your link; a phone booking, your WhatsApp number. Times already booked, and your meetings, aren't offered.</p>
+    <div class="actions"><button type="button" class="btn primary" data-act="booking-save">${ico('check')}Save</button><button type="button" class="btn quiet" data-act="booking-cancel">Cancel</button></div></div></section>`;
+}
+async function saveBooking() {
+  const bk = settings().booking; const g = (k, d) => fv('bk.' + k, d);
+  const days = BOOK_DAYS.map(([d]) => d).filter((d) => g('d' + d, (bk.days || []).includes(d))).sort();
+  const t = (v, d) => (/^\d{2}:\d{2}$/.test(String(v)) ? String(v) : d);
+  const next = { ...((S.settingsDoc && S.settingsDoc.booking) || {}), on: !!g('on', bk.on), days, from: t(g('from', bk.from), '14:00'), to: t(g('to', bk.to), '18:00'), length: Number(g('length', bk.length)) || 30, leadHours: Number(g('leadHours', bk.leadHours)) || 12, aheadDays: Number(g('aheadDays', bk.aheadDays)) || 14, link: String(g('link', bk.link || '')).trim().slice(0, 300) };
+  if (next.from >= next.to) { toast('The end time has to be after the start.'); return; }
+  if (next.on && !days.length) { toast('Choose at least one day.'); return; }
+  if (next.link && !/^https:\/\/\S+$/.test(next.link)) { toast('The call link starts with https://'); return; }
+  if (await write(() => saveSettings({ booking: next }))) { clearForm('bk.'); S.ui.bookOpen = false; toast(next.on ? 'Shops can book calls from their page' : 'Booking from their page is off'); }
+}
+const pageBookings = () => [...S.meetings.values()].filter((m) => m.via === 'page' && !m.ack && m.status === 'planned' && S.businesses.get(m.businessId)).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+function bookedTodaySection() {
+  const list = pageBookings(); if (!list.length) return '';
+  return `<section class="section" id="sec-booked"><h2>Booked on their page <span class="count">${list.length}</span></h2><div class="list">${list.map(meetingItem).join('')}</div></section>`;
+}
+
+/* ================= returns and repairs, asked for on the shop's page ================= */
+const CASE_KINDS = { repair: 'Repair', resize: 'Resize', return: 'Return', other: 'Something else' };
+const CASE_STATUS = { new: 'Waiting for you', agreed: 'Agreed', received: 'Piece received', fixed: 'Fixed', sent: 'Sent back', closed: 'Closed', declined: 'Declined' };
+const CASE_NEXT = { new: [['agreed', 'Agree'], ['declined', 'Decline']], agreed: [['received', 'Piece received']], received: [['fixed', 'Fixed']], fixed: [['sent', 'Sent back']], sent: [['closed', 'Close']] };
+const casesNew = () => [...S.cases.values()].filter((c) => c.status === 'new' && S.orders.has(c.orderId)).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+function caseItem(c, inOrder) {
+  const o = S.orders.get(c.orderId); const b = S.businesses.get(c.businessId); const l = o && (o.lines || [])[Number(c.line)]; wantPhotos(c.photos || []);
+  const next = CASE_NEXT[c.status] || [];
+  return `<div class="item" id="case-${esc(c.id)}"><div class="stack">
+    <div class="title-row">${inOrder ? `<b>${esc(CASE_KINDS[c.kind] || 'Problem')}</b>` : `<button type="button" class="linkish" data-act="order-open" data-id="${esc(c.orderId)}">${esc(b ? b.name : (o && (o.buyer || {}).name) || 'A shop')}</button><span class="sub">${esc(o ? o.number : '')}</span>`}</div>
+    <div class="meta"><span>${inOrder ? '' : `${esc(CASE_KINDS[c.kind] || 'Problem')}: `}${esc(trunc(l ? l.desc || 'Item' : 'the order', 70))}</span><span>${esc(fmtWhen(c.createdAt))}</span></div>
+    ${c.note ? `<div class="msg quote">${esc(c.note)}</div>` : ''}
+    ${(c.photos || []).length ? `<div class="ofiles">${c.photos.map((id, i) => `<figure>${S.photos.get(id) ? `<img src="${esc(S.photos.get(id))}" alt="Photo ${i + 1} from the shop">` : '<span class="sub">Loading…</span>'}</figure>`).join('')}</div>` : ''}
+    <div class="tags"><span class="chip ${c.status === 'new' ? 'warn' : c.status === 'closed' ? 'good' : c.status === 'declined' ? '' : 'accent'}">${esc(CASE_STATUS[c.status] || c.status)}</span></div>
+    ${c.reply ? `<p class="sub" style="margin:0">Your note to them: ${esc(c.reply)}</p>` : ''}
+  </div><div class="actions">${next.map(([v, label], i) => `<button type="button" class="btn small${i === 0 ? ' primary' : ' quiet'}" data-act="case-step" data-id="${esc(c.id)}" data-val="${v}">${label}</button>`).join('')}<button type="button" class="btn small" data-act="case-note" data-id="${esc(c.id)}">${c.reply ? 'Change your note' : 'Note to them'}</button></div></div>`;
+}
+function casesTodaySection() {
+  const list = casesNew(); if (!list.length) return '';
+  return `<section class="section" id="sec-cases"><h2>Returns and repairs <span class="count">${list.length}</span></h2><p class="hint">Asked for on the shop's order page. They see each step you tick.</p><div class="list">${list.map((c) => caseItem(c, false)).join('')}</div></section>`;
+}
+function casesPanel(o) {
+  const list = [...S.cases.values()].filter((c) => c.orderId === o.id).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))); if (!list.length) return '';
+  return `<section class="panel" id="cases-${esc(o.id)}"><h3>Returns and repairs</h3><div class="list">${list.map((c) => caseItem(c, true)).join('')}</div></section>`;
+}
+function caseNoteModal() {
+  const c = S.cases.get(S.layer.id); if (!c) return '';
+  return `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="cn-title" data-form="casenote">
+    <div class="layer-head"><div><div class="eyebrow">${esc(CASE_KINDS[c.kind] || 'Problem')}</div><h2 id="cn-title">Note to the shop</h2></div>${closeBtn()}</div>
+    <div class="field"><label for="cn-reply">Their order page shows this</label><textarea class="input" id="cn-reply" data-k="cn.reply" style="min-height:110px" placeholder="e.g. Send it to us by tracked post. We cover the return shipping.">${esc(fv('cn.reply', c.reply || ''))}</textarea></div>
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn quiet" data-act="close-layer">Cancel</button><button type="submit" class="btn primary">${ico('check')}Save note</button></div>
+  </form>`;
+}
+/* ================= quantity price breaks ================= */
+// e.g. 10 or more pieces of one design 3% off. Quotes and the online price list use them; a price typed by hand stays.
+const priceBreaks = () => (Array.isArray(settings().pricing.breaks) ? settings().pricing.breaks : []).map((x) => ({ min: Math.round(Number(x && x.min) || 0), pct: round2(Math.max(0, Math.min(50, Number(x && x.pct) || 0))) })).filter((x) => x.min > 1 && x.pct > 0).sort((a, b) => a.min - b.min);
+function breakPct(qty) { let pct = 0; for (const x of priceBreaks()) if ((Number(qty) || 0) >= x.min) pct = x.pct; return pct; }
+function breakPrice(list, qty, cur) { const v = Number(list) || 0; const pct = breakPct(qty); if (!v || !pct) return v; const p = v * (1 - pct / 100); return cur === 'INR' ? Math.round(p) : round2(p); }
+function qtyBreak(line, qty, cur) { const list = Number(line.list) || 0; if (!list) return; if (Math.abs((Number(line.price) || 0) - breakPrice(list, line.qty, cur)) < 0.006) line.price = breakPrice(list, qty, cur); }
+const breaksUsed = (lines) => (lines || []).some((l) => Number(l.list) > 0 && Number(l.price) > 0 && Number(l.price) < Number(l.list) - 0.004);
+function breaksText(lang) {
+  const list = priceBreaks(); if (!list.length) return '';
+  if (lang === 'fr') return `Remises de quantité : ${list.map((x) => `${numFr(x.pct)} % à partir de ${x.min} pièces d'un même modèle`).join(', ')}.`;
+  return `Quantity breaks: ${list.map((x) => `${pdfN(x.pct)}% off from ${x.min} pieces of a design`).join(', ')}.`;
+}
+function breakNote(lines, cur) {
+  const hit = (lines || []).map((l, i) => ({ l, i })).filter(({ l }) => Number(l.list) > 0 && breakPct(l.qty) > 0 && Math.abs((Number(l.price) || 0) - breakPrice(l.list, l.qty, cur)) < 0.006);
+  return hit.length ? `<p class="hint" id="q-breaks" style="margin:0">${ico('tag')} Quantity price on ${hit.map(({ l, i }) => `item ${i + 1}, ${pdfN(breakPct(l.qty))}% off for ${l.qty}`).join('; ')}.</p>` : '';
+}
+function breaksPanel() {
+  const list = priceBreaks(); const rows = Math.max(list.length, S.ui.breakRows || 0, 1);
+  const f = (i, k, label, step) => `<div class="field"><label for="br-${i}-${k}">${label}</label><input class="input" type="number" min="0" step="${step}" inputmode="decimal" id="br-${i}-${k}" data-k="br.${i}.${k}" value="${esc(fv(`br.${i}.${k}`, (list[i] || {})[k] ?? ''))}"></div>`;
+  return `<section class="section" id="sec-breaks"><div class="sec-head"><h2>Quantity price breaks</h2></div><div class="panel">
+    <p class="hint" style="margin:0">A lower price when a shop orders more of one design. Quotes take it by themselves, and your online price list shows it.</p>
+    ${Array.from({ length: rows }, (_, i) => `<div class="grid2 nums">${f(i, 'min', 'From this many pieces of a design', '1')}${f(i, 'pct', 'Off, %', '0.5')}</div>`).join('')}
+    <div class="actions"><button type="button" class="btn primary" data-act="breaks-save">${ico('check')}Save breaks</button>${rows < 4 ? `<button type="button" class="btn quiet" data-act="breaks-add">${ico('plus')}Another break</button>` : ''}${list.length ? `<span class="hint">${esc(breaksText())}</span>` : ''}</div></div></section>`;
+}
+async function saveBreaks() {
+  const list = priceBreaks(); const rows = Math.max(list.length, S.ui.breakRows || 0, 1); const out = [];
+  for (let i = 0; i < rows; i++) { const min = Math.round(Number(fv(`br.${i}.min`, (list[i] || {}).min ?? '')) || 0); const pct = round2(Number(fv(`br.${i}.pct`, (list[i] || {}).pct ?? '')) || 0); if (!min && !pct) continue; if (min < 2 || pct <= 0 || pct > 50) { toast('Each break needs 2 or more pieces and between 0.5% and 50% off.'); return; } out.push({ min, pct }); }
+  out.sort((a, b) => a.min - b.min);
+  if (await write(() => saveSettings({ pricing: { ...((S.settingsDoc && S.settingsDoc.pricing) || {}), breaks: out } }))) { clearForm('br.'); S.ui.breakRows = 0; toast(out.length ? 'Quantity breaks saved' : 'Quantity breaks removed'); queueAutoPublish(); }
+}
+
+/* ================= area exclusivity: one design for one shop in its city ================= */
+const exclusives = () => ((S.exclusiveDoc && Array.isArray(S.exclusiveDoc.list) ? S.exclusiveDoc.list : [])).filter((x) => x && x.designId && x.businessId && (!x.until || x.until >= todayStr()));
+const exclusiveOf = (designId) => exclusives().filter((x) => x.designId === designId);
+// another shop holds this design in the same city as b
+function exclusiveClash(designId, b) { if (!b || !designId) return null; const city = placeText(b.city); return exclusives().find((x) => x.designId === designId && x.businessId !== b.id && city && placeText(x.city) === city && placeText(x.country) === placeText(b.country)) || null; }
+function exclWarn(lines, b) {
+  const hits = []; for (const l of lines || []) { const d = lineDesign(l); const x = d && exclusiveClash(d.id, b); if (x && !hits.some((h) => h.x.id === x.id)) hits.push({ d, x }); }
+  return hits.map(({ d, x }) => { const h = S.businesses.get(x.businessId); return `<div class="warnline excl-warn">${ico('pin')}${esc(designName(d))} is exclusive to ${esc(h ? h.name : 'another shop')} in ${esc(x.city)}${x.until ? ` until ${esc(fmtDate(x.until))}` : ''}.</div>`; }).join('');
+}
+function exclModal() {
+  const d = S.prices.get(S.layer.id); if (!d) return ''; const cur = exclusiveOf(d.id);
+  const shops = allBiz().filter((x) => !['rejected', 'unsubscribed', 'bounced'].includes(x.status) && x.city).sort((a, b) => (b.lead && b.lead.firstOrderAt ? 1 : 0) - (a.lead && a.lead.firstOrderAt ? 1 : 0) || a.name.localeCompare(b.name));
+  const pick = S.businesses.get(fv('ex.biz', '')); const clash = pick ? exclusiveClash(d.id, pick) : null;
+  return `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="ex-title" data-form="excl">
+    <div class="layer-head"><div><div class="eyebrow">${esc(designName(d))}</div><h2 id="ex-title">Exclusivity</h2></div>${closeBtn()}</div>
+    ${cur.length ? `<div class="list">${cur.map((x) => { const h = S.businesses.get(x.businessId); return `<div class="srow"><div class="stack"><b>${esc(h ? h.name : 'A shop')}</b><span class="sub">${esc([x.city, x.country].filter(Boolean).join(', '))}${x.until ? `, until ${esc(fmtDate(x.until))}` : ''}${x.hide ? '. Hidden from other shops there' : ''}</span></div><div class="actions">${confirmBtn('excl:' + x.id, 'Remove', 'Tap again to remove', 'excl-remove', `data-val="${esc(x.id)}"`)}</div></div>`; }).join('')}</div>` : '<p class="hint" style="margin:0">Give one shop this design for its city. The app warns you before you quote it to another shop there, and can hide it from their catalogue.</p>'}
+    <div class="field"><label for="ex-biz">Shop</label>${selectHtml('ex-biz', 'data-k="ex.biz" data-live="1"', shops.map((x) => [x.id, `${x.name}, ${x.city}`]), fv('ex.biz', ''), 'Choose a shop')}</div>
+    ${clash ? `<div class="warnline">${ico('alert')}${esc((S.businesses.get(clash.businessId) || {}).name || 'Another shop')} already has it in ${esc(clash.city)}.</div>` : ''}
+    <div class="grid2"><div class="field"><label for="ex-until">Until</label><input class="input" type="date" id="ex-until" data-k="ex.until" value="${esc(fv('ex.until', addMonths(todayStr(), 12)))}"></div>
+      <label class="switch" style="align-self:end"><input type="checkbox" id="ex-hide" data-k="ex.hide" ${fv('ex.hide', true) ? 'checked' : ''}>Hide it from other shops in that city</label></div>
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn quiet" data-act="close-layer">Close</button><button type="submit" class="btn primary">${ico('pin')}Give exclusivity</button></div>
+  </form>`;
+}
+async function saveExclusive() {
+  const d = S.prices.get(S.layer.id); const b = S.businesses.get(fv('ex.biz', '')); if (!d) { closeLayer(); return; }
+  if (!b) { toast('Choose the shop.'); return; } if (!b.city) { toast('That shop has no city saved.'); return; }
+  const clash = exclusiveClash(d.id, b); if (clash) { toast(`${(S.businesses.get(clash.businessId) || {}).name || 'Another shop'} already has it in ${clash.city}.`); return; }
+  const until = String(fv('ex.until', addMonths(todayStr(), 12))); const all = (S.exclusiveDoc && Array.isArray(S.exclusiveDoc.list) ? S.exclusiveDoc.list : []).filter((x) => x && !(x.designId === d.id && x.businessId === b.id) && (!x.until || x.until >= addDays(todayStr(), -365)));
+  const x = { id: Math.random().toString(36).slice(2, 10), designId: d.id, businessId: b.id, city: b.city, country: b.country || '', until, hide: !!fv('ex.hide', true), at: nowIso() };
+  if (await write(() => Data.set('config', 'exclusive', { list: [...all, x].slice(-500), updatedAt: nowIso() }))) { clearForm('ex.'); toast(`${designName(d)} is exclusive to ${b.name} in ${b.city}`); }
+}
+async function removeExclusive(xid) {
+  const all = S.exclusiveDoc && Array.isArray(S.exclusiveDoc.list) ? S.exclusiveDoc.list : [];
+  if (await write(() => Data.set('config', 'exclusive', { list: all.filter((x) => x && x.id !== xid), updatedAt: nowIso() }))) toast('Exclusivity removed');
+}
+function exclusivePanel(b) {
+  const list = exclusives().filter((x) => x.businessId === b.id); if (!list.length) return '';
+  return `<section class="panel" id="excl-${esc(b.id)}"><h3>Exclusive designs</h3><dl class="kv">${list.map((x) => { const d = S.prices.get(x.designId); return `<dt>${esc(d ? designName(d) : 'A design')}</dt><dd>In ${esc(x.city)}${x.until ? ` until ${esc(fmtDate(x.until))}` : ''}${x.hide ? ', hidden from other shops there' : ''}</dd>`; }).join('')}</dl></section>`;
+}
+
+/* ================= piece tags: one label a piece, with a QR code to the shop's customer view ================= */
+// A4 sheets of 21 labels, 63.5 × 38.1 mm (Avery L7160 and the like). No supplier name: the tags are the shop's.
+async function tagsPdf(o) {
+  const b = S.businesses.get(o.businessId); const country = (o.buyer || {}).country || (b && b.country) || '';
+  const pieces = []; (o.lines || []).forEach((l) => { const q = Math.max(0, Math.round(Number(l.qty) || 0)); const d = lineDesign(l); for (let k = 0; k < q; k++) pieces.push({ l, d, k }); });
+  if (!pieces.length) { toast('This order has no pieces.'); return null; }
+  if (pieces.length > 210) { toast('Up to 210 tags at a time.'); return null; }
+  try { await loadQr(); } catch { toast("The QR codes couldn't load. Check the connection and try again."); return null; }
+  const base = b ? customerPage(b) : '';
+  const pdf = pdfDoc({ title: `Tags ${o.number}`, author: settings().company.name || 'Ark Diamond' });
+  const MM = 72 / 25.4; const LW = 63.5 * MM, LH = 38.1 * MM, X0 = 7.25 * MM, Y0 = 15.15 * MM, PITCH = 66 * MM;
+  pieces.forEach(({ l, d, k }, n) => {
+    if (n % 21 === 0) pdf.addPage();
+    const col = n % 3, row = Math.floor((n % 21) / 3); const x = X0 + col * PITCH, y = Y0 + row * LH;
+    const p = d ? d.inputs || {} : {}; const code = d ? designName(d) : String(l.desc || 'Piece').split(':')[0];
+    const cert = (l.certs || [])[k]; const huid = (l.huid || [])[k];
+    const link = base && d ? `${base}&d=${encodeURIComponent(d.id)}` : base;
+    let tx = x + 9;
+    if (link) {
+      const q = window.qrcode(0, 'M'); q.addData(link); q.make(); const nmod = q.getModuleCount(); const side = 66; const m = side / nmod; const qx = x + 8, qy = y + (LH - side) / 2;
+      for (let r = 0; r < nmod; r++) { let c = 0; while (c < nmod) { if (!q.isDark(r, c)) { c++; continue; } let e = c; while (e < nmod && q.isDark(r, e)) e++; pdf.rect(qx + c * m, qy + r * m, (e - c) * m + 0.05, m + 0.05, { fill: '#000000' }); c = e; } }
+      tx = qx + side + 8;
+    }
+    const w = x + LW - 8 - tx; let ty = y + 20;
+    pdf.text(tx, ty, pdfFit(code, 'B', 10.5, w), { f: 'B', size: 10.5, color: '#111111' }); ty += 12.5;
+    const ct = round2((Number(p.ct1) || 0) + (Number(p.ct2) || 0));
+    const rows = [[METAL_SHORT[p.metal] || '', Number(p.weight) ? `${pdfN(p.weight)} g` : ''].filter(Boolean).join(', '), ct ? localTerms(`${pdfN(ct)} ct lab-grown diamond${Number(p.ct2) > 0 || ct > 1 ? 's' : ''}`, country) : '', cert ? `${cert.lab && cert.lab !== 'Other' ? cert.lab + ' ' : ''}${cert.no}` : '', huid ? `HUID ${huid}` : ''].filter(Boolean);
+    for (const r of rows) { for (const ln of pdfWrap(r, 'R', 7.6, w).slice(0, 3)) { if (ty > y + LH - 8) break; pdf.text(tx, ty, ln, { size: 7.6, color: '#333333' }); ty += 9.2; } }
+  });
+  return pdf.bytes();
+}
+
+/* ================= product sheet, for Faire and big buyers ================= */
+function productSheet() {
+  const st = settings(); const r = savedRates(); const c = st.catalogue; const base = trackBase(); const rv = retailOf(st.pricing);
+  const list = designList().filter((d) => !d.hidden);
+  const head = ['SKU', 'Product name', 'Product type', 'Description', 'Unit wholesale price (USD)', 'Unit retail price (USD)', 'Case quantity', 'Minimum order quantity', 'Wholesale GBP', 'Wholesale EUR', 'Metal', 'Metal weight, g', 'Diamonds, ct', 'Ready to ship', 'Image URLs'];
+  const rows = list.map((d) => {
+    const p = d.inputs || {}; const x = calcPrice({ ...p }, r); const usd = Number(x.fx.USD) || '';
+    const imgs = c.token && base && c.publishedAt ? (d.photos || []).slice(0, 8).map((ph) => `${base}/i/${c.token}/${ph.id}`).join(' ') : '';
+    const desc = [localTerms(pcDesc({ ...p, code: '' }), 'United States'), String(d.note || '').trim()].filter(Boolean).join('. ');
+    return [designName(d), `${DESIGN_CAT_LABEL[d.category] ? DESIGN_CAT_LABEL[d.category].replace(/s$/, '') : 'Jewellery'} ${designName(d)}`, DESIGN_CAT_LABEL[d.category] || 'Jewellery', desc, usd, usd ? Math.ceil((usd * rv.markup) / 5) * 5 : '', 1, 1, Number(x.fx.GBP) || '', Number(x.fx.EUR) || '', METAL_SHORT[p.metal] || '', Number(p.weight) || '', round2((Number(p.ct1) || 0) + (Number(p.ct2) || 0)) || '', Number(d.ready) || 0, imgs];
+  });
+  const readme = [['Product sheet'], [`Made by the ${st.company.name || 'Ark Diamond'} app on ${fmtDate(todayStr())}, at the rates saved ${st.pricing.ratesAt ? fmtDate(String(st.pricing.ratesAt).slice(0, 10)) : 'in Prices'}.`], [''], ['Faire takes products through its own Excel template, from your brand portal (Products, then bulk upload). Copy these columns into it.'], ['Faire: brands from India can apply. Payouts are in US dollars to a US bank account, and you ship each order yourself.'], ['Ankorstore takes brands based in Europe and the UK only, so it is not open to Ark Diamond from India.'], ['Image URLs work once the design is in your online catalogue. Retail prices use your mark-up of ' + pdfN(rv.markup) + '× and are before sales tax.'], [''], ['Big buyers: send this sheet as it is. Prices follow gold and the exchange rates, so make a new one before you send it.']];
+  return xlsxBytes([{ name: 'Products', cols: [16, 30, 14, 60, 12, 12, 8, 10, 12, 12, 16, 10, 10, 8, 80], rows: [head, ...rows] }, { name: 'Read me', head: false, cols: [120], rows: readme }]);
+}
+/* ================= workshop: karigar jobs and stone stock ================= */
+const g3 = (x) => Math.round((Number(x) || 0) * 1000) / 1000;
+const fileSafe = (x) => String(x || '').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'file';
+// A job: metal you give a karigar for some pieces. When they come back, the pieces' weight and the scrap returned
+// are set against the metal given; what's missing is the loss.
+const jobsAll = () => [...S.jobs.values()].sort((a, b) => String(a.dueAt || '9').localeCompare(String(b.dueAt || '9')) || String(a.createdAt).localeCompare(String(b.createdAt)));
+const jobsOpen = () => jobsAll().filter((j) => j.status !== 'done');
+const jobsLate = () => jobsOpen().filter((j) => j.dueAt && j.dueAt < todayStr());
+const jobLossG = (j) => (j.back ? g3(Math.max(0, (Number(j.outG) || 0) - (Number(j.back.g) || 0) - (Number(j.back.scrapG) || 0))) : 0);
+const jobLossPct = (j) => (j.back && Number(j.outG) > 0 ? round2((jobLossG(j) / Number(j.outG)) * 100) : 0);
+const jobMaking = (j) => (j.back ? round2((Number(j.back.g) || 0) * (Number(j.makingPerG) || 0)) : 0);
+// the loss you allow is the wastage built into your prices
+const lossAllowed = () => { const w = Number(settings().pricing.wastage); return w >= 0 ? w : 5; };
+const karigars = () => [...new Set(jobsAll().map((j) => String(j.karigar || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+function jobDefaults() {
+  const j = S.layer && S.layer.id ? S.jobs.get(S.layer.id) : null; if (j) return { ...j };
+  const o = S.layer && S.layer.orderId ? S.orders.get(S.layer.orderId) : null; const l = o && (o.lines || []).find((x) => Number(x.qty) > 0); const d = l && lineDesign(l); const di = d ? d.inputs || {} : {};
+  return { karigar: '', orderId: o ? o.id : '', designId: d ? d.id : '', what: l ? `${l.qty} × ${trunc(l.desc || '', 40)}` : '', pcs: l ? l.qty : '', metal: di.metal || 'gold14', outG: '', outAt: todayStr(), dueAt: addDays(todayStr(), 7), makingPerG: di.makingPerG || '', note: '' };
+}
+function jobItem(j) {
+  const o = j.orderId && S.orders.get(j.orderId); const d = j.designId && S.prices.get(j.designId); const late = j.status !== 'done' && j.dueAt && j.dueAt < todayStr();
+  const what = [j.what, d ? designName(d) : ''].filter(Boolean).join(' · '); const loss = jobLossPct(j); const over = !!j.back && loss > lossAllowed();
+  return `<div class="item" id="job-${esc(j.id)}"><div class="stack">
+    <div class="title-row"><b>${esc(j.karigar || 'Karigar')}</b>${what ? `<span class="sub">${esc(what)}</span>` : ''}</div>
+    <div class="meta"><span>${esc(String(g3(j.outG)))} g of ${esc(METAL_SHORT[j.metal] || 'metal')} given ${esc(fmtDay(j.outAt))}</span>${Number(j.pcs) ? `<span>${esc(j.pcs)} ${Number(j.pcs) === 1 ? 'piece' : 'pieces'}</span>` : ''}${o ? `<button type="button" class="linkish" data-act="order-open" data-id="${esc(o.id)}">${esc(o.number)}</button>` : ''}</div>
+    ${j.back ? `<div class="meta"><span>Back ${esc(fmtDay(j.back.at))}: ${esc(j.back.pcs || 0)} pcs, ${esc(String(g3(j.back.g)))} g${Number(j.back.scrapG) ? ` and ${esc(String(g3(j.back.scrapG)))} g scrap` : ''}</span><span>Loss ${esc(String(jobLossG(j)))} g, ${esc(pdfN(loss))}%</span>${jobMaking(j) ? `<span>Making ${esc(inr(jobMaking(j)))}</span>` : ''}</div>` : ''}
+    <div class="tags">${j.back ? `<span class="chip ${over ? 'bad' : 'good'}">${ico(over ? 'alert' : 'check')}${over ? `Loss over your ${esc(pdfN(lossAllowed()))}%` : 'Back'}</span>` : j.dueAt ? `<span class="chip ${late ? 'bad' : j.dueAt <= addDays(todayStr(), 2) ? 'warn' : ''}">${ico('clock')}${late ? `Late, due ${esc(fmtDay(j.dueAt))}` : `Due ${esc(fmtDay(j.dueAt))}`}</span>` : ''}</div>
+    ${j.note ? `<p class="sub" style="margin:0">${esc(j.note)}</p>` : ''}
+  </div><div class="actions">
+    ${j.status === 'done' ? '' : `<button type="button" class="btn small primary" data-act="job-back" data-id="${esc(j.id)}">${ico('check')}Back from karigar</button>`}
+    ${moreMenu('job:' + j.id, `<button type="button" class="btn small" data-act="job-edit" data-id="${esc(j.id)}">${ico('doc')}Change</button>${confirmBtn('jobdel:' + j.id, 'Delete', 'Tap again to delete', 'job-delete', `data-id="${esc(j.id)}"`)}`)}
+  </div></div>`;
+}
+function workshopView() {
+  const tab = S.ui.wtab === 'stones' ? 'stones' : 'jobs'; const stones = stonesAll();
+  const open = jobsOpen(); const late = jobsLate();
+  const head = `<header class="head"><div><h1>Workshop</h1><p>The metal you give your karigars and what comes back, and your diamond stock.</p></div>
+    <div class="actions">${tab === 'jobs' ? `<button class="btn primary" data-act="job-new">${ico('plus')}Give metal to a karigar</button>` : `<button class="btn primary" data-act="stone-new">${ico('plus')}Add stones</button>`}</div></header>
+  ${seg('wtab', tab, [['jobs', `Karigar jobs ${open.length}`], ['stones', `Stone stock ${stones.length}`]])}`;
+  if (tab === 'stones') return head + stonesPart(stones);
+  const done = jobsAll().filter((j) => j.status === 'done').sort((a, b) => String((b.back || {}).at || '').localeCompare(String((a.back || {}).at || '')));
+  const out = g3(open.reduce((a, j) => a + (Number(j.outG) || 0), 0));
+  const recent = done.filter((j) => String((j.back || {}).at || '') >= addDays(todayStr(), -90) && Number(j.outG) > 0);
+  const given = recent.reduce((a, j) => a + Number(j.outG), 0); const avg = given ? round2((recent.reduce((a, j) => a + jobLossG(j), 0) / given) * 100) : null;
+  const byK = new Map(); for (const j of recent) { const k = j.karigar || 'Karigar'; const x = byK.get(k) || { out: 0, loss: 0, n: 0 }; x.out += Number(j.outG) || 0; x.loss += jobLossG(j); x.n++; byK.set(k, x); }
+  const rest = open.filter((j) => !late.includes(j));
+  return `${head}
+  <div class="tiles">${tile(open.length, 'With karigars')}${tile(late.length, 'Late', late.length ? 'alert' : '')}${tile(`${esc(String(out))} g`, 'Metal out')}${tile(avg == null ? '—' : `${esc(pdfN(avg))}%`, 'Loss, last 90 days')}</div>
+  ${late.length ? `<section class="section" id="sec-jobs-late"><h2>Late <span class="count">${late.length}</span></h2><div class="list">${late.map(jobItem).join('')}</div></section>` : ''}
+  ${rest.length ? `<section class="section" id="sec-jobs-open"><h2>With karigars <span class="count">${rest.length}</span></h2><div class="list">${rest.map(jobItem).join('')}</div></section>` : ''}
+  ${open.length ? '' : emptyBox('No metal out. When you give metal to a karigar, note the weight and the day it should come back. The app works out the loss when the pieces return.', `<button class="btn" data-act="job-new">${ico('plus')}Give metal to a karigar</button>`)}
+  ${byK.size ? `<section class="section" id="sec-jobs-loss"><h2>Loss by karigar, last 90 days</h2><div class="panel"><dl class="kv">${[...byK.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, x]) => { const pct = x.out ? round2((x.loss / x.out) * 100) : 0; return `<dt>${esc(k)}</dt><dd>${esc(pdfN(pct))}% of ${esc(String(g3(x.out)))} g, ${x.n} ${x.n === 1 ? 'job' : 'jobs'}${pct > lossAllowed() ? ` <span class="chip bad">over ${esc(pdfN(lossAllowed()))}%</span>` : ''}</dd>`; }).join('')}</dl><p class="hint" style="margin:0">Measured against the wastage in your prices, ${esc(pdfN(lossAllowed()))}%.</p></div></section>` : ''}
+  ${done.length ? `<section class="section" id="sec-jobs-done"><h2>Back <span class="count">${done.length}</span></h2><div class="list">${done.slice(0, 20).map(jobItem).join('')}</div>${done.length > 20 ? `<p class="hint">And ${done.length - 20} older.</p>` : ''}</section>` : ''}`;
+}
+// Stone stock: each parcel of CVD diamonds you buy. Designs can take their cost a carat from a parcel.
+const STONE_SHAPES = [['round', 'Round'], ['oval', 'Oval'], ['pear', 'Pear'], ['emerald', 'Emerald'], ['princess', 'Princess'], ['cushion', 'Cushion'], ['marquise', 'Marquise'], ['radiant', 'Radiant'], ['asscher', 'Asscher'], ['heart', 'Heart'], ['baguette', 'Baguette'], ['mixed', 'Mixed shapes']];
+const STONE_SHAPE = Object.fromEntries(STONE_SHAPES);
+const STONE_COLOURS = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'D-E', 'E-F', 'F-G', 'G-H', 'H-I', 'Fancy colour'];
+const STONE_CLARITIES = ['FL', 'IF', 'VVS1', 'VVS2', 'VS1', 'VS2', 'SI1', 'SI2', 'VVS', 'VS', 'VVS-VS', 'VS-SI', 'SI'];
+const stonesAll = () => [...S.stones.values()].sort((a, b) => (STONE_SHAPE[a.shape] || '').localeCompare(STONE_SHAPE[b.shape] || '') || (Number(b.sizeCt) || 0) - (Number(a.sizeCt) || 0) || String(a.createdAt).localeCompare(String(b.createdAt)));
+const stoneUsedCt = (s) => g3((s.uses || []).reduce((a, u) => a + (Number(u.ct) || 0), 0));
+const stoneLeft = (s) => g3(Math.max(0, (Number(s.ct) || 0) - stoneUsedCt(s)));
+const stonePcsLeft = (s) => Math.max(0, (Number(s.pcs) || 0) - (s.uses || []).reduce((a, u) => a + (Number(u.pcs) || 0), 0));
+const stoneLow = (s) => Number(s.minCt) > 0 && stoneLeft(s) < Number(s.minCt);
+function stoneLabel(s) { return [`${STONE_SHAPE[s.shape] || 'Stones'}${Number(s.sizeCt) ? ` ${String(g3(s.sizeCt))} ct` : s.mm ? ` ${s.mm} mm` : ''}`, [s.color, s.clarity].filter(Boolean).join(' '), s.lab && s.lab !== 'None' ? s.lab : ''].filter(Boolean).join(', '); }
+const stoneRate = (id, typed) => { const s = id && S.stones.get(id); return s && Number(s.costPerCt) > 0 ? Number(s.costPerCt) : typed; };
+const stoneDesigns = (sid) => [...S.prices.values()].filter((d) => (d.inputs || {}).stone1 === sid || (d.inputs || {}).stone2 === sid);
+function stonesPart(list) {
+  const ct = g3(list.reduce((a, s) => a + stoneLeft(s), 0)); const val = list.reduce((a, s) => a + stoneLeft(s) * (Number(s.costPerCt) || 0), 0); const low = list.filter(stoneLow);
+  return `<div class="tiles">${tile(list.length, 'Parcels')}${tile(`${esc(String(ct))} ct`, 'In stock')}${tile(esc(inr(val)), 'At cost')}${tile(low.length, 'Running low', low.length ? 'alert' : '')}</div>
+  ${list.length ? `<div class="list" id="stone-list">${list.map(stoneItem).join('')}</div><p class="hint">In Prices, a design's stones can come from a parcel here: the design then takes the parcel's cost a carat, so a new cost reprices every design that uses it.</p>` : emptyBox('No stones yet. Add each parcel of CVD diamonds you buy: shape, size, colour, clarity, carats and what a carat cost. Designs priced from a parcel follow its cost, and the app tells you when a size runs low.', `<button class="btn" data-act="stone-new">${ico('plus')}Add stones</button>`)}`;
+}
+function stoneItem(s) {
+  const left = stoneLeft(s); const ds = stoneDesigns(s.id);
+  return `<div class="item" id="stone-${esc(s.id)}"><div class="stack">
+    <div class="title-row"><b>${esc(stoneLabel(s))}</b></div>
+    <div class="meta"><span>${esc(String(left))} of ${esc(String(g3(s.ct)))} ct left${Number(s.pcs) ? `, ${stonePcsLeft(s)} of ${esc(s.pcs)} pcs` : ''}</span><span>${esc(inr(s.costPerCt))} a carat</span>${s.supplier ? `<span>${esc(s.supplier)}</span>` : ''}${s.boughtAt ? `<span>Bought ${esc(fmtDate(s.boughtAt))}</span>` : ''}</div>
+    <div class="tags">${stoneLow(s) ? `<span class="chip warn">${ico('alert')}Below ${esc(String(g3(s.minCt)))} ct</span>` : ''}${left <= 0 ? '<span class="chip">Used up</span>' : ''}${ds.length ? `<span class="chip">${ico('gem')}Prices ${ds.length} ${ds.length === 1 ? 'design' : 'designs'}</span>` : ''}</div>
+    ${s.note ? `<p class="sub" style="margin:0">${esc(s.note)}</p>` : ''}
+  </div><div class="actions">
+    ${left > 0 ? `<button type="button" class="btn small" data-act="stone-use" data-id="${esc(s.id)}">Take stones</button>` : ''}
+    ${moreMenu('stone:' + s.id, `<button type="button" class="btn small" data-act="stone-edit" data-id="${esc(s.id)}">${ico('doc')}Change</button>${confirmBtn('stonedel:' + s.id, 'Delete', 'Tap again to delete', 'stone-delete', `data-id="${esc(s.id)}"`)}`)}
+  </div></div>`;
+}
+const workOrders = (keep) => [...S.orders.values()].filter((o) => ['pi', 'production', 'ready'].includes(o.status) || o.id === keep).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).map((o) => [o.id, `${o.number}, ${(o.buyer || {}).name || ''}`]);
+function jobModal() {
+  const D = jobDefaults(); const j = S.layer.id ? S.jobs.get(S.layer.id) : null; const v = (k) => fv('jb.' + k, D[k] ?? '');
+  const designs = [...S.prices.values()].sort((a, b) => designName(a).localeCompare(designName(b))).map((d) => [d.id, designName(d)]);
+  const num = (k, label, step, mode = 'decimal') => `<div class="field"><label for="jb-${k}">${label}</label><input class="input" type="number" min="0" step="${step}" inputmode="${mode}" id="jb-${k}" data-k="jb.${k}" value="${esc(v(k))}"></div>`;
+  return `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="jb-title" data-form="job">
+    <div class="layer-head"><h2 id="jb-title">${j ? 'Change the job' : 'Give metal to a karigar'}</h2>${closeBtn()}</div>
+    <div class="field"><label for="jb-karigar">Karigar</label><input class="input" id="jb-karigar" data-k="jb.karigar" list="jb-karigars" value="${esc(v('karigar'))}" autocomplete="off" placeholder="Name"><datalist id="jb-karigars">${karigars().map((k) => `<option value="${esc(k)}">`).join('')}</datalist></div>
+    <div class="grid2">
+      <div class="field"><label for="jb-order">For order</label>${selectHtml('jb-order', 'data-k="jb.orderId"', workOrders(D.orderId), v('orderId'), 'No order, for stock')}</div>
+      <div class="field"><label for="jb-design">Design</label>${selectHtml('jb-design', 'data-k="jb.designId"', designs, v('designId'), 'Choose')}</div>
+      <div class="field"><label for="jb-what">What they make</label><input class="input" id="jb-what" data-k="jb.what" value="${esc(v('what'))}" placeholder="e.g. 6 halo rings"></div>
+      ${num('pcs', 'Pieces', '1', 'numeric')}
+      <div class="field"><label for="jb-metal">Metal</label>${selectHtml('jb-metal', 'data-k="jb.metal"', METALS.map(([k, l]) => [k, l]), v('metal'))}</div>
+      ${num('outG', 'Metal given, g', '0.001')}
+      <div class="field"><label for="jb-outAt">Given on</label><input class="input" type="date" id="jb-outAt" data-k="jb.outAt" value="${esc(v('outAt'))}"></div>
+      <div class="field"><label for="jb-dueAt">Back by</label><input class="input" type="date" id="jb-dueAt" data-k="jb.dueAt" value="${esc(v('dueAt'))}"></div>
+      ${num('makingPerG', 'Making, ₹ a gram', 'any')}
+    </div>
+    <div class="field"><label for="jb-note">Note</label><input class="input" id="jb-note" data-k="jb.note" value="${esc(v('note'))}" placeholder="Stones given, sizes, finish"></div>
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn quiet" data-act="close-layer">Cancel</button><button type="submit" class="btn primary">${ico('check')}${j ? 'Save' : 'Note it'}</button></div>
+  </form>`;
+}
+function jobBackModal() {
+  const j = S.jobs.get(S.layer.id); if (!j) return '';
+  const bk = j.back || {}; const v = (k, d = '') => fv('jk.' + k, bk[k] ?? d);
+  const g = Number(v('g')) || 0, sc = Number(v('scrapG')) || 0; const loss = Number(j.outG) > 0 && g ? g3(Math.max(0, Number(j.outG) - g - sc)) : null; const pct = loss != null ? round2((loss / Number(j.outG)) * 100) : null; const over = pct != null && pct > lossAllowed();
+  return `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="jk-title" data-form="jobback">
+    <div class="layer-head"><div><div class="eyebrow">${esc(j.karigar || 'Karigar')} · ${esc(String(g3(j.outG)))} g of ${esc(METAL_SHORT[j.metal] || 'metal')} given ${esc(fmtDay(j.outAt))}</div><h2 id="jk-title">Back from the karigar</h2></div>${closeBtn()}</div>
+    <div class="grid2">
+      <div class="field"><label for="jk-at">Back on</label><input class="input" type="date" id="jk-at" data-k="jk.at" value="${esc(v('at', todayStr()))}"></div>
+      <div class="field"><label for="jk-pcs">Pieces back</label><input class="input" type="number" min="0" step="1" inputmode="numeric" id="jk-pcs" data-k="jk.pcs" value="${esc(v('pcs', j.pcs || ''))}"></div>
+      <div class="field"><label for="jk-g">Weight of the pieces, g</label><input class="input" type="number" min="0" step="0.001" inputmode="decimal" id="jk-g" data-k="jk.g" data-live="1" value="${esc(v('g'))}"></div>
+      <div class="field"><label for="jk-scrapG">Scrap and filings back, g</label><input class="input" type="number" min="0" step="0.001" inputmode="decimal" id="jk-scrapG" data-k="jk.scrapG" data-live="1" value="${esc(v('scrapG'))}"></div>
+    </div>
+    ${loss != null ? `<p class="${over ? 'warnline' : 'hint'}" style="margin:0" id="jk-loss">${over ? ico('alert') : ''}Loss ${esc(String(loss))} g, ${esc(pdfN(pct))}% of the metal given${over ? `: more than the ${esc(pdfN(lossAllowed()))}% wastage in your prices` : ''}.</p>` : '<p class="hint" style="margin:0">If stones are already set, take off their weight: one carat is 0.2 g.</p>'}
+    <div class="field"><label for="jk-note">Note</label><input class="input" id="jk-note" data-k="jk.note" value="${esc(v('note'))}"></div>
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn quiet" data-act="close-layer">Cancel</button><button type="submit" class="btn primary">${ico('check')}Save</button></div>
+  </form>`;
+}
+function stoneDefaults() { const s = S.layer && S.layer.id ? S.stones.get(S.layer.id) : null; return s ? { ...s } : { shape: 'round', lab: 'None', boughtAt: todayStr() }; }
+function stoneModal() {
+  const s = S.layer.id ? S.stones.get(S.layer.id) : null; const D = stoneDefaults(); const v = (k) => fv('sn.' + k, D[k] ?? '');
+  const num = (k, label, step, ph = '', mode = 'decimal') => `<div class="field"><label for="sn-${k}">${label}</label><input class="input" type="number" min="0" step="${step}" inputmode="${mode}" id="sn-${k}" data-k="sn.${k}" value="${esc(v(k))}" placeholder="${esc(ph)}"></div>`;
+  const txt = (k, label, ph = '') => `<div class="field"><label for="sn-${k}">${label}</label><input class="input" id="sn-${k}" data-k="sn.${k}" value="${esc(v(k))}" placeholder="${esc(ph)}"></div>`;
+  const ds = s ? stoneDesigns(s.id).length : 0;
+  return `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="sn-title" data-form="stone">
+    <div class="layer-head"><h2 id="sn-title">${s ? 'Change the parcel' : 'Add stones'}</h2>${closeBtn()}</div>
+    <div class="grid2">
+      <div class="field"><label for="sn-shape">Shape</label>${selectHtml('sn-shape', 'data-k="sn.shape"', STONE_SHAPES, v('shape'))}</div>
+      ${num('sizeCt', 'Each stone, ct', '0.001', 'e.g. 0.50')}
+      ${txt('mm', 'Or size, mm', 'e.g. 1.3 or 7 x 5')}
+      <div class="field"><label for="sn-lab">Report</label>${selectHtml('sn-lab', 'data-k="sn.lab"', [['None', 'No report'], ...CERT_LABS.filter((x) => x !== 'Other').map((x) => [x, x])], v('lab'))}</div>
+      <div class="field"><label for="sn-color">Colour</label>${selectHtml('sn-color', 'data-k="sn.color"', STONE_COLOURS.map((x) => [x, x]), v('color'), 'Choose')}</div>
+      <div class="field"><label for="sn-clarity">Clarity</label>${selectHtml('sn-clarity', 'data-k="sn.clarity"', STONE_CLARITIES.map((x) => [x, x]), v('clarity'), 'Choose')}</div>
+      ${num('pcs', 'Pieces', '1', '', 'numeric')}
+      ${num('ct', 'Total carats', '0.001')}
+      ${num('costPerCt', 'Cost, ₹ a carat', 'any')}
+      ${num('minCt', 'Tell me below, ct', '0.01')}
+      ${txt('supplier', 'Supplier')}
+      <div class="field"><label for="sn-boughtAt">Bought on</label><input class="input" type="date" id="sn-boughtAt" data-k="sn.boughtAt" value="${esc(v('boughtAt'))}"></div>
+    </div>
+    ${txt('note', 'Note', 'As-grown or treated, parcel number')}
+    ${ds ? `<p class="hint" style="margin:0">${ds} ${ds === 1 ? 'design takes' : 'designs take'} its cost a carat from here, so a new cost changes their prices.</p>` : ''}
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn quiet" data-act="close-layer">Cancel</button><button type="submit" class="btn primary">${ico('check')}Save</button></div>
+  </form>`;
+}
+function stoneUseModal() {
+  const s = S.stones.get(S.layer.id); if (!s) return '';
+  return `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="su-title" data-form="stoneuse">
+    <div class="layer-head"><div><div class="eyebrow">${esc(stoneLabel(s))} · ${esc(String(stoneLeft(s)))} ct left</div><h2 id="su-title">Take stones</h2></div>${closeBtn()}</div>
+    <div class="grid2">
+      <div class="field"><label for="su-ct">Carats</label><input class="input" type="number" min="0" step="0.001" inputmode="decimal" id="su-ct" data-k="su.ct" value="${esc(fv('su.ct'))}"></div>
+      <div class="field"><label for="su-pcs">Pieces</label><input class="input" type="number" min="0" step="1" inputmode="numeric" id="su-pcs" data-k="su.pcs" value="${esc(fv('su.pcs'))}"></div>
+      <div class="field"><label for="su-order">For order</label>${selectHtml('su-order', 'data-k="su.orderId"', workOrders(''), fv('su.orderId', ''), 'No order')}</div>
+      <div class="field"><label for="su-at">On</label><input class="input" type="date" id="su-at" data-k="su.at" value="${esc(fv('su.at', todayStr()))}"></div>
+    </div>
+    <div class="field"><label for="su-note">Note</label><input class="input" id="su-note" data-k="su.note" value="${esc(fv('su.note'))}" placeholder="Given to the setter, broken, sent back"></div>
+    ${Number(s.sizeCt) ? `<p class="hint" style="margin:0">Pieces alone are enough: at ${esc(String(g3(s.sizeCt)))} ct each, the app works out the carats.</p>` : ''}
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn quiet" data-act="close-layer">Cancel</button><button type="submit" class="btn primary">${ico('check')}Take them</button></div>
+  </form>`;
+}
+async function workshopSubmit(kind) {
+  if (kind === 'job') {
+    const D = jobDefaults(); const j = S.layer.id ? S.jobs.get(S.layer.id) : null; const v = (k) => String(fv('jb.' + k, D[k] ?? '') ?? '').trim();
+    const karigar = v('karigar').slice(0, 80); if (!karigar) { toast('Add the karigar.'); return; }
+    const outG = g3(v('outG')); if (!(outG > 0)) { toast('Add the metal given, in grams.'); return; }
+    const doc = { karigar, orderId: S.orders.has(v('orderId')) ? v('orderId') : '', designId: S.prices.has(v('designId')) ? v('designId') : '', what: v('what').slice(0, 120), pcs: Math.max(0, Math.round(Number(v('pcs')) || 0)), metal: PURITY[v('metal')] ? v('metal') : 'gold14', outG, outAt: v('outAt') || todayStr(), dueAt: v('dueAt'), makingPerG: Math.max(0, Number(v('makingPerG')) || 0), note: v('note').slice(0, 300), status: j ? j.status || 'open' : 'open', ...(j && j.back ? { back: j.back } : {}), by: j ? j.by || myName() : myName(), createdAt: j ? j.createdAt : nowIso(), updatedAt: nowIso() };
+    if (await write(() => Data.set('jobs', j ? j.id : Data.newId('jobs'), doc))) { clearForm('jb.'); closeLayer(); toast(j ? 'Job changed' : `Noted: ${outG} g to ${karigar}${doc.dueAt ? `, back by ${fmtDay(doc.dueAt)}` : ''}`); }
+    return;
+  }
+  if (kind === 'jobback') {
+    const j = S.jobs.get(S.layer.id); if (!j) { closeLayer(); return; } const bk = j.back || {};
+    const v = (k, d = '') => String(fv('jk.' + k, bk[k] ?? d) ?? '').trim();
+    const g = g3(v('g')); if (!(g > 0)) { toast('Add the weight of the pieces.'); return; }
+    const back = { at: v('at', todayStr()) || todayStr(), pcs: Math.max(0, Math.round(Number(v('pcs', j.pcs || '')) || 0)), g, scrapG: g3(v('scrapG')), note: v('note').slice(0, 300) };
+    if (await write(() => Data.update('jobs', j.id, { back, status: 'done', updatedAt: nowIso() }))) { clearForm('jk.'); closeLayer(); const pct = jobLossPct({ ...j, back }); toast(`Back. Loss ${pdfN(pct)}%${pct > lossAllowed() ? `, more than your ${pdfN(lossAllowed())}%` : ''}`); }
+    return;
+  }
+  if (kind === 'stone') {
+    const s = S.layer.id ? S.stones.get(S.layer.id) : null; const D = stoneDefaults(); const v = (k) => String(fv('sn.' + k, D[k] ?? '') ?? '').trim();
+    const pcs = Math.max(0, Math.round(Number(v('pcs')) || 0)); const size = g3(v('sizeCt')); let ct = g3(v('ct')); if (!ct && pcs && size) ct = g3(pcs * size);
+    if (!(ct > 0)) { toast('Add the total carats.'); return; }
+    const cost = Math.max(0, Number(v('costPerCt')) || 0); if (!cost) { toast('Add what a carat cost.'); return; }
+    if (s && ct < stoneUsedCt(s)) { toast(`${stoneUsedCt(s)} ct have already been taken from this parcel.`); return; }
+    const doc = { shape: STONE_SHAPE[v('shape')] ? v('shape') : 'round', sizeCt: size || '', mm: v('mm').slice(0, 20), color: v('color').slice(0, 14), clarity: v('clarity').slice(0, 10), lab: v('lab') || 'None', pcs, ct, costPerCt: cost, minCt: g3(v('minCt')) || '', supplier: v('supplier').slice(0, 80), boughtAt: v('boughtAt'), note: v('note').slice(0, 300), uses: s ? s.uses || [] : [], createdAt: s ? s.createdAt : nowIso(), updatedAt: nowIso() };
+    if (await write(() => Data.set('stones', s ? s.id : Data.newId('stones'), doc))) { clearForm('sn.'); closeLayer(); toast(s ? 'Parcel changed' : `${ct} ct added to your stone stock`); }
+    return;
+  }
+  if (kind === 'stoneuse') {
+    const s = S.stones.get(S.layer.id); if (!s) { closeLayer(); return; }
+    const pcs = Math.max(0, Math.round(Number(fv('su.pcs', '')) || 0)); let ct = g3(fv('su.ct', '')); if (!ct && pcs && Number(s.sizeCt)) ct = g3(pcs * Number(s.sizeCt));
+    if (!(ct > 0)) { toast('Add the carats you took.'); return; }
+    if (ct > stoneLeft(s) + 0.0005) { toast(`Only ${stoneLeft(s)} ct are left in this parcel.`); return; }
+    const oid = String(fv('su.orderId', '')); const use = { id: Math.random().toString(36).slice(2, 10), at: fv('su.at', todayStr()) || todayStr(), ct, pcs, orderId: S.orders.has(oid) ? oid : '', note: String(fv('su.note', '')).trim().slice(0, 200) };
+    if (await write(() => Data.update('stones', s.id, { uses: [...(s.uses || []), use].slice(-300), updatedAt: nowIso() }))) { clearForm('su.'); closeLayer(); toast(`${ct} ct taken, ${g3(stoneLeft(s) - ct)} ct left`); }
+    return;
+  }
+  if (kind === 'gstfile') {
+    const m = String(fv('gf.month', prevMonth())); if (!/^\d{4}-\d{2}$/.test(m)) { toast('Choose the month.'); return; }
+    const d = gstMonthData(m); if (!d.tax.length && !d.exp.length) { toast(`No tax or export invoices dated ${monthLabel(m)}.`); return; }
+    await saveFile(`GST-${m}-${fileSafe(settings().company.name || 'Ark Diamond')}.xlsx`, gstFileBytes(m)); closeLayer();
+  }
+}
+// the karigar jobs and stones of one order, in its drawer
+function jobsPanel(o) {
+  const list = jobsAll().filter((j) => j.orderId === o.id); const used = [...S.stones.values()].flatMap((s) => (s.uses || []).filter((u) => u.orderId === o.id).map((u) => ({ s, u })));
+  if (!list.length && !used.length && o.status !== 'production') return '';
+  return `<section class="panel" id="jobs-${esc(o.id)}"><h3>Karigars and stones</h3>
+    ${list.length ? list.map((j) => `<div class="srow"><div class="stack"><div class="title-row"><b>${esc(j.karigar)}</b><span class="sub">${esc(String(g3(j.outG)))} g of ${esc(METAL_SHORT[j.metal] || 'metal')}</span></div><div class="tags">${j.back ? `<span class="chip ${jobLossPct(j) > lossAllowed() ? 'bad' : 'good'}">Back ${esc(fmtDay(j.back.at))}, loss ${esc(pdfN(jobLossPct(j)))}%</span>` : j.dueAt ? `<span class="chip ${j.dueAt < todayStr() ? 'bad' : ''}">${ico('clock')}Due ${esc(fmtDay(j.dueAt))}</span>` : ''}</div></div>${j.back ? '' : `<div class="actions"><button type="button" class="btn small" data-act="job-back" data-id="${esc(j.id)}">Back</button></div>`}</div>`).join('') : '<p class="hint" style="margin:0">Note the metal you give a karigar for this order: the app follows the day it should come back, and the loss.</p>'}
+    ${used.length ? `<p class="sub" style="margin:0">Stones taken: ${used.map(({ s, u }) => esc(`${u.ct} ct ${stoneLabel(s)}`)).join('; ')}</p>` : ''}
+    <div><button type="button" class="btn small" data-act="job-new" data-order="${esc(o.id)}">${ico('tool')}Give metal to a karigar</button></div></section>`;
+}
+function jobsTodaySection() {
+  const due = jobsOpen().filter((j) => j.dueAt && j.dueAt <= todayStr()); const low = stonesAll().filter(stoneLow);
+  return `${due.length ? `<section class="section" id="sec-jobs"><h2>Due back from karigars <span class="count">${due.length}</span></h2><div class="list">${due.map(jobItem).join('')}</div></section>` : ''}${low.length ? `<div class="banner plain" id="stones-low">${ico('gem')}<p><b>${low.length === 1 ? `${esc(stoneLabel(low[0]))} is running low` : `${low.length} stone sizes are running low`}.</b> <button type="button" class="linkish" data-act="go-stones">See your stone stock</button></p></div>` : ''}`;
+}
+const todayExtras = () => jobsOpen().some((j) => j.dueAt && j.dueAt <= todayStr()) || stonesAll().some(stoneLow) || exportDue().length > 0 || pageBookings().length > 0 || casesNew().length > 0;
+
+/* ================= export money: RBI asks for the full value of an export within 9 months of shipping ================= */
+// 9 months for exports shipped from 1 October 2026 (12 if invoiced in rupees). The shipping bill, the payments
+// and the bank's e-BRC close it.
+const realiseMonths = () => { const m = Number(settings().trade.realiseMonths); return m > 0 ? m : 9; };
+function addMonths(s, n) { const d = parseDate(s); const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return toDateStr(d); }
+const isExportOrder = (o) => { const b = S.businesses.get(o.businessId); return o.status !== 'cancelled' && !inIndia((o.buyer || {}).country || (b && b.country) || ''); };
+function exportMoney(o) {
+  const em = o.exportMoney || {}; const shipped = em.sbDate || (o.shippedAt ? String(o.shippedAt).slice(0, 10) : '');
+  const total = orderTotal(o), paid = orderPaid(o), due = round2(Math.max(0, total - paid));
+  const months = o.currency === 'INR' ? 12 : realiseMonths(); const by = shipped ? addMonths(shipped, months) : '';
+  const done = due <= 0.005 && !!em.brcNo; const left = by ? daysBetween(todayStr(), by) : null;
+  return { em, shipped, total, paid, due, by, done, left, months, tone: done ? 'good' : left != null && left < 0 && due > 0 ? 'bad' : left != null && left <= 60 && due > 0 ? 'warn' : '' };
+}
+const exportMoneyOpen = (o) => isExportOrder(o) && ['shipped', 'delivered'].includes(o.status) && !exportMoney(o).done;
+// money still to come in, with 45 days or less left
+const exportDue = () => [...S.orders.values()].filter((o) => { if (!exportMoneyOpen(o)) return false; const x = exportMoney(o); return x.due > 0 && x.left != null && x.left <= 45; });
+function exportMoneyItem(o) {
+  const x = exportMoney(o); const b = S.businesses.get(o.businessId);
+  return `<div class="item"><div class="stack"><div class="title-row"><button class="linkish" data-act="order-open" data-id="${esc(o.id)}">${esc(o.number)}</button><span class="sub">${esc((o.buyer || {}).name || (b && b.name) || '')}</span></div>
+    <div class="meta"><span>${x.due > 0 ? `${esc(fmtMoney(x.due, o.currency))} to come in` : 'All the money is in'}</span><span>${x.em.brcNo ? 'e-BRC noted' : 'No e-BRC yet'}</span>${x.by ? `<span>By ${esc(fmtDate(x.by))}</span>` : '<span>Shipping bill not noted</span>'}</div>
+    ${x.tone ? `<div class="tags"><span class="chip ${x.tone}">${ico('clock')}${x.left < 0 ? `${-x.left} days past the RBI limit` : `${x.left} days left`}</span></div>` : ''}</div>
+    <div class="actions"><button class="btn small" data-act="order-open" data-id="${esc(o.id)}">Open</button></div></div>`;
+}
+function exportTodaySection() {
+  const list = exportDue(); if (!list.length) return '';
+  return `<section class="section" id="sec-exportdue"><h2>Export money due <span class="count">${list.length}</span></h2><p class="hint">RBI asks for the full value of an export within ${realiseMonths()} months of shipping. Chase these shops, or ask your bank about an extension.</p><div class="list">${list.map(exportMoneyItem).join('')}</div></section>`;
+}
+function exportMoneyPanel(o) {
+  const x = exportMoney(o); const cur = o.currency; const id = esc(o.id);
+  const f = (k, label, v, type = 'text', extra = '') => `<div class="field"><label for="em-${k}">${label}</label><input class="input" id="em-${k}" type="${type}" data-k="em.${k}" value="${esc(v)}" ${extra}></div>`;
+  if (S.ui.emEdit !== o.id) {
+    const line = x.due > 0 ? `<b>${esc(fmtMoney(x.due, cur))}</b> still to come in${x.by ? `, by ${esc(fmtDate(x.by))}` : ''}.` : x.em.brcNo ? 'All the money is in and the e-BRC is noted. Done.' : 'All the money is in. Note the e-BRC when your bank issues it.';
+    return `<section class="panel" id="em-${id}"><h3>Export money</h3><p style="margin:0">${line}</p>
+    <dl class="kv"><dt>Shipping bill</dt><dd>${x.em.sbNo ? `<span class="mono sel">${esc(x.em.sbNo)}</span>, ${esc(fmtDate(x.em.sbDate))}${x.em.port ? `, port ${esc(x.em.port)}` : ''}` : 'Not noted yet'}</dd><dt>Received</dt><dd>${esc(fmtMoney(x.paid, cur))} of ${esc(fmtMoney(x.total, cur))}</dd><dt>e-BRC</dt><dd>${x.em.brcNo ? `<span class="mono sel">${esc(x.em.brcNo)}</span>${x.em.brcDate ? `, ${esc(fmtDate(x.em.brcDate))}` : ''}` : 'Not yet'}</dd>${x.by ? `<dt>Money in by</dt><dd>${esc(fmtDate(x.by))}${x.tone === 'bad' ? ` <span class="chip bad">${-x.left} days late</span>` : x.tone === 'warn' ? ` <span class="chip warn">${x.left} days left</span>` : ''}</dd>` : ''}</dl>
+    <p class="hint" style="margin:0">RBI asks for the full value within ${x.months} months of shipping. Your bank issues the e-BRC on the DGFT system once the money is in.</p>
+    <div><button type="button" class="btn small" data-act="em-edit" data-id="${id}">${ico('doc')}${x.em.sbNo || x.em.brcNo ? 'Change' : 'Add the shipping bill and e-BRC'}</button></div></section>`;
+  }
+  return `<section class="panel" id="em-${id}"><h3>Export money</h3>
+    <div class="grid3">${f('sbNo', 'Shipping bill number', fv('em.sbNo', x.em.sbNo || ''), 'text', 'inputmode="numeric" maxlength="20"')}${f('sbDate', 'Shipping bill date', fv('em.sbDate', x.em.sbDate || x.shipped || ''), 'date')}${f('port', 'Port code', fv('em.port', x.em.port || ''), 'text', 'maxlength="6" autocapitalize="characters" placeholder="e.g. INBOM4"')}</div>
+    <div class="grid2">${f('brcNo', 'e-BRC number', fv('em.brcNo', x.em.brcNo || ''), 'text', 'maxlength="40"')}${f('brcDate', 'e-BRC date', fv('em.brcDate', x.em.brcDate || ''), 'date')}</div>
+    <p class="hint" style="margin:0">Money received goes under Payments. Your courier or customs agent gives you the shipping bill.</p>
+    <div class="actions"><button type="button" class="btn primary" data-act="em-save" data-id="${id}">${ico('check')}Save</button><button type="button" class="btn quiet" data-act="em-cancel">Cancel</button></div></section>`;
+}
+async function saveExportMoney(id) {
+  const o = S.orders.get(id); if (!o) return; const x = exportMoney(o); const g = (k, d) => String(fv('em.' + k, d) ?? '').trim();
+  const em = { sbNo: g('sbNo', x.em.sbNo || '').replace(/\s+/g, '').slice(0, 20), sbDate: g('sbDate', x.em.sbDate || x.shipped || ''), port: g('port', x.em.port || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6), brcNo: g('brcNo', x.em.brcNo || '').slice(0, 40), brcDate: g('brcDate', x.em.brcDate || '') };
+  if (em.port && !/^[A-Z]{2}[A-Z0-9]{4}$/.test(em.port)) { toast('A port code has 6 letters or digits, like INBOM4.'); return; }
+  if (await write(() => Data.update('orders', id, { exportMoney: em, updatedAt: nowIso() }))) { S.ui.emEdit = ''; clearForm('em.'); toast('Export money saved'); }
+}
+
+/* ================= Excel files ================= */
+// A plain .xlsx, stored rather than compressed, so every spreadsheet app opens it: text as inline strings,
+// numbers as numbers, the first row in bold and frozen.
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files) {
+  const enc = new TextEncoder(); const parts = []; const central = []; let offset = 0;
+  const d = new Date(); const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1); const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const [name, data] of files) {
+    const nm = enc.encode(name); const crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, time, true); h.setUint16(12, date, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
+    parts.push(new Uint8Array(h.buffer), nm, data);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, time, true); c.setUint16(14, date, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), nm);
+    offset += 30 + nm.length + data.length;
+  }
+  const size = central.reduce((a, x) => a + x.length, 0);
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, offset, true);
+  const all = [...parts, ...central, new Uint8Array(e.buffer)]; const out = new Uint8Array(all.reduce((a, x) => a + x.length, 0)); let p = 0; for (const x of all) { out.set(x, p); p += x.length; }
+  return out;
+}
+function xlsxBytes(sheets) {
+  const enc = new TextEncoder(); const x = (v) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const col = (i) => { let out = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + ((n - 1) % 26)) + out; return out; };
+  const names = sheets.map((sh, i) => String(sh.name || `Sheet${i + 1}`).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || `Sheet${i + 1}`);
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const sheetXml = (sh) => {
+    const rows = (sh.rows || []).map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => { if (v == null || v === '') return ''; const ref = col(ci) + (ri + 1); const st = ri === 0 && sh.head !== false ? ' s="1"' : ''; return typeof v === 'number' && isFinite(v) ? `<c r="${ref}"${st}><v>${v}</v></c>` : `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`; }).join('')}</row>`).join('');
+    const cols = (sh.cols || []).length ? `<cols>${sh.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${Number(w) || 12}" customWidth="1"/>`).join('')}</cols>` : '';
+    const pane = sh.head !== false && (sh.rows || []).length > 1 ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '';
+    return `${head}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${pane}${cols}<sheetData>${rows}</sheetData></worksheet>`;
+  };
+  const SS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'; const OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'; const PK = 'http://schemas.openxmlformats.org/package/2006';
+  const files = [
+    ['[Content_Types].xml', `${head}<Types xmlns="${PK}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${names.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', `${head}<Relationships xmlns="${PK}/relationships"><Relationship Id="rId1" Type="${OD}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `${head}<workbook xmlns="${SS}" xmlns:r="${OD}"><sheets>${names.map((n, i) => `<sheet name="${x(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${head}<Relationships xmlns="${PK}/relationships">${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${OD}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${names.length + 1}" Type="${OD}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `${head}<styleSheet xmlns="${SS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map((sh, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh)]),
+  ];
+  return zipStore(files.map(([n, t]) => [n, enc.encode(t)]));
+}
+
+/* ================= the monthly GST file for your CA ================= */
+// One Excel file in the shape of the GSTR-1 tables, from the tax invoices and export invoices dated in the month.
+function prevMonth() { const d = parseDate(todayStr()); d.setDate(1); d.setMonth(d.getMonth() - 1); return toDateStr(d).slice(0, 7); }
+const monthLabel = (m) => { const [y, mm] = String(m).split('-').map(Number); return y && mm ? new Date(y, mm - 1, 1).toLocaleString('en-GB', { month: 'long', year: 'numeric' }) : String(m); };
+const B2CL_OVER = 100000;
+function gstMonthData(m) {
+  const all = [...S.orders.values()];
+  const byNo = (k) => (a, b) => String(a[k].number).localeCompare(String(b[k].number), 'en', { numeric: true });
+  const tax = all.filter((o) => o.tax && String(o.tax.date || '').slice(0, 7) === m && o.status !== 'cancelled').sort(byNo('tax'));
+  const exp = all.filter((o) => o.export && String(o.export.date || '').slice(0, 7) === m && o.status !== 'cancelled').sort(byNo('export'));
+  const cancelled = all.filter((o) => o.status === 'cancelled' && ((o.tax && String(o.tax.date || '').slice(0, 7) === m) || (o.export && String(o.export.date || '').slice(0, 7) === m)));
+  return { tax, exp: exp.map((o) => ({ o, ...(o.exportMoney || {}) })), cancelled };
+}
+function gstFileBytes(m) {
+  const { tax, exp, cancelled } = gstMonthData(m); const st = settings(); const t = st.trade; const seller = sellerState(); const rates = st.pricing.rates || {};
+  const pos = (code) => (IN_STATE[code] ? `${code}-${IN_STATE[code]}` : '');
+  const dd = (s) => { if (!s) return ''; const d = parseDate(s); return `${String(d.getDate()).padStart(2, '0')}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`; };
+  const r2 = (n) => round2(n); const lut = String(t.lut || '').trim();
+  const HSN_TEXT = { 711311: 'Articles of jewellery of silver', 711319: 'Articles of jewellery of other precious metal', 7113: 'Articles of jewellery' };
+  const b2b = [['GSTIN/UIN of Recipient', 'Receiver Name', 'Invoice Number', 'Invoice date', 'Invoice Value', 'Place Of Supply', 'Reverse Charge', 'Applicable % of Tax Rate', 'Invoice Type', 'E-Commerce GSTIN', 'Rate', 'Taxable Value', 'Cess Amount', 'IGST (to check)', 'CGST (to check)', 'SGST (to check)']];
+  const b2cl = [['Invoice Number', 'Invoice date', 'Invoice Value', 'Place Of Supply', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount', 'E-Commerce GSTIN']];
+  const b2csMap = new Map(); const hsn = new Map();
+  const addHsn = (o, kind, igst, cgst, sgst, inr) => {
+    const sub = orderSubtotal(o) || 1; const taxable = kind === 'Export' ? inr : orderTaxable(o);
+    for (const l of o.lines || []) {
+      const q = Number(l.qty) || 0; if (!q) continue; const share = ((Number(l.price) || 0) * q) / sub; const h = hsnOf(l); const key = `${kind}|${h}`;
+      const x = hsn.get(key) || { kind, h, qty: 0, value: 0, taxable: 0, igst: 0, cgst: 0, sgst: 0, rate: kind === 'Export' ? (lut ? 0 : GST_JEWELLERY) : GST_JEWELLERY };
+      x.qty += q; x.taxable += taxable * share; x.igst += igst * share; x.cgst += cgst * share; x.sgst += sgst * share; x.value += (taxable + igst + cgst + sgst) * share; hsn.set(key, x);
+    }
+  };
+  for (const o of tax) {
+    const x = o.tax; const by = o.buyer || {}; const state = x.state || buyerStateOf(by, S.businesses.get(o.businessId)); const local = !!state && state === seller;
+    const taxable = orderTaxable(o); const g = orderGst({ ...o, currency: 'INR', gst: { pct: GST_JEWELLERY, kind: local ? 'local' : 'igst' } });
+    const cgst = local ? r2(g / 2) : 0; const sgst = local ? r2(g - cgst) : 0; const igst = local ? 0 : g; const value = r2(taxable + g);
+    if (gstinOk(x.gstin)) { b2b.push([x.gstin, by.name || '', x.number, dd(x.date), value, pos(state), 'N', '', 'Regular B2B', '', GST_JEWELLERY, r2(taxable), 0, igst, cgst, sgst]); addHsn(o, 'B2B', igst, cgst, sgst); }
+    else if (!local && value > B2CL_OVER) { b2cl.push([x.number, dd(x.date), value, pos(state), '', GST_JEWELLERY, r2(taxable), 0, '']); addHsn(o, 'B2C', igst, cgst, sgst); }
+    else { const k = pos(state) || pos(seller); const a = b2csMap.get(k) || 0; b2csMap.set(k, a + taxable); addHsn(o, 'B2C', igst, cgst, sgst); }
+  }
+  const b2cs = [['Type', 'Place Of Supply', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount', 'E-Commerce GSTIN'], ...[...b2csMap.entries()].map(([k, v]) => ['OE', k, '', GST_JEWELLERY, r2(v), 0, ''])];
+  const expRows = [['Export Type', 'Invoice Number', 'Invoice date', 'Invoice Value', 'Port Code', 'Shipping Bill Number', 'Shipping Bill Date', 'Rate', 'Taxable Value', 'Cess Amount', 'Currency (to check)', 'Value in currency (to check)', '₹ rate used (to check)']];
+  for (const e of exp) {
+    const o = e.o; const cur = o.currency || 'USD'; const fx = cur === 'INR' ? 1 : Number(rates[cur]) || 0; const val = orderTotal(o); const inr = fx ? r2(val * fx) : '';
+    expRows.push([lut ? 'WOPAY' : 'WPAY', o.export.number, dd(o.export.date), inr, e.port || '', e.sbNo || '', dd(e.sbDate), lut ? 0 : GST_JEWELLERY, inr, 0, cur, r2(val), fx || '']);
+    addHsn(o, 'Export', 0, 0, 0, Number(inr) || 0);
+  }
+  const hsnRows = [['HSN', 'Description', 'UQC', 'Total Quantity', 'Total Value', 'Taxable Value', 'Integrated Tax Amount', 'Central Tax Amount', 'State/UT Tax Amount', 'Cess Amount', 'Rate', 'Supply (B2B, B2C or Export)'], ...[...hsn.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.h.localeCompare(b.h)).map((x) => [x.h, HSN_TEXT[x.h] || HSN_TEXT[7113], 'PCS-PIECES', x.qty, r2(x.value), r2(x.taxable), r2(x.igst), r2(x.cgst), r2(x.sgst), 0, x.rate, x.kind])];
+  const series = (list, key) => { const nos = list.map((o) => String(o[key].number)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })); return nos.length ? [nos[0], nos[nos.length - 1]] : null; };
+  const docs = [['Nature of Document', 'Sr. No. From', 'Sr. No. To', 'Total Number', 'Cancelled']];
+  { const all = [...tax, ...cancelled.filter((o) => o.tax)]; const s1 = series(all, 'tax'); if (s1) docs.push(['Invoices for outward supply', s1[0], s1[1], all.length, cancelled.filter((o) => o.tax).length]); }
+  { const all = [...exp.map((e) => e.o), ...cancelled.filter((o) => o.export && !o.tax)]; const s2 = series(all, 'export'); if (s2) docs.push(['Invoices for outward supply', s2[0], s2[1], all.length, cancelled.filter((o) => o.export && !o.tax).length]); }
+  const readme = [[`GST file for ${monthLabel(m)}`], [`Made by the ${st.company.name || 'Ark Diamond'} app on ${fmtDate(todayStr())}`], [`Your GSTIN: ${t.gstin || 'not saved in the app'}`], [`Tax invoices: ${tax.length}. Export invoices: ${exp.length}.`], [''], ['The sheets follow the GSTR-1 tables: b2b, b2cl, b2cs, exp, hsn and docs. Columns marked "to check" are extra, to help you check the figures.'], [lut ? `Exports are under LUT ${lut}, without payment of tax (WOPAY).` : 'No LUT is saved in the app, so exports are listed as with payment of tax (WPAY). Check this.'], ['Export values in rupees use the exchange rate saved in the app. The rate on each shipping bill is the one that counts.'], ['Check every figure against your books before filing.']];
+  return xlsxBytes([{ name: 'Read me', head: false, cols: [110], rows: readme }, { name: 'b2b', cols: [18, 26, 16, 12, 13, 22, 8, 10, 13, 10, 6, 13, 8, 12, 12, 12], rows: b2b }, { name: 'b2cl', cols: [16, 12, 13, 22, 10, 6, 13, 8, 10], rows: b2cl }, { name: 'b2cs', cols: [6, 22, 10, 6, 13, 8, 10], rows: b2cs }, { name: 'exp', cols: [9, 16, 12, 13, 9, 14, 12, 6, 13, 8, 10, 13, 10], rows: expRows }, { name: 'hsn', cols: [9, 34, 11, 9, 13, 13, 12, 12, 12, 8, 6, 12], rows: hsnRows }, { name: 'docs', cols: [28, 18, 18, 10, 9], rows: docs }]);
+}
+function gstFileModal() {
+  const m = String(fv('gf.month', prevMonth())); const d = /^\d{4}-\d{2}$/.test(m) ? gstMonthData(m) : { tax: [], exp: [] }; const noSb = d.exp.filter((x) => !x.sbNo).length;
+  return `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="gf-title" data-form="gstfile">
+    <div class="layer-head"><h2 id="gf-title">GST file for your CA</h2>${closeBtn()}</div>
+    <div class="field"><label for="gf-month">Month</label><input class="input" type="month" id="gf-month" data-k="gf.month" data-live="1" value="${esc(m)}" max="${esc(todayStr().slice(0, 7))}"></div>
+    <p class="hint" style="margin:0" id="gf-count">${d.tax.length} tax ${d.tax.length === 1 ? 'invoice' : 'invoices'} and ${d.exp.length} export ${d.exp.length === 1 ? 'invoice' : 'invoices'} dated ${esc(monthLabel(m))}. One Excel file with the GSTR-1 tables: b2b, b2cl, b2cs, exp, hsn and docs.</p>
+    ${noSb ? `<div class="warnline">${ico('alert')}${noSb} of the exports ${noSb === 1 ? 'has' : 'have'} no shipping bill noted. Add it on the order, under Export money.</div>` : ''}
+    ${settings().trade.gstin ? '' : `<div class="warnline">${ico('alert')}Your GSTIN isn't saved. <a href="#connections">Add it in Connections</a>.</div>`}
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn quiet" data-act="close-layer">Cancel</button><button type="submit" class="btn primary">${ico('download')}Download Excel</button></div>
+  </form>`;
+}
+
+/* ================= statement of account: what a shop has ordered and paid, one currency at a time ================= */
+function statementRows(bid) {
+  const list = ordersOf(bid).filter((o) => o.status !== 'cancelled' && (o.status !== 'pi' || orderPaid(o) > 0));
+  const byCur = new Map();
+  for (const o of list) {
+    const cur = o.currency || 'USD'; if (!byCur.has(cur)) byCur.set(cur, []);
+    const inv = o.tax ? `tax invoice ${o.tax.number}` : o.export ? `invoice ${o.export.number}` : '';
+    byCur.get(cur).push({ at: String(o.piDate || o.createdAt || '').slice(0, 10), doc: `Order${inv ? `, ${inv}` : ''}`, ref: o.number, debit: orderTotal(o) });
+    for (const p of o.payments || []) byCur.get(cur).push({ at: String(p.at || '').slice(0, 10), doc: `Payment received${p.ref ? `, ${p.ref}` : ''}`, ref: o.number, credit: round2(Number(p.amount) || 0) });
+  }
+  for (const rows of byCur.values()) { rows.sort((a, b) => String(a.at).localeCompare(String(b.at)) || (b.debit ? 1 : 0) - (a.debit ? 1 : 0)); let bal = 0; for (const r of rows) { bal = round2(bal + (r.debit || 0) - (r.credit || 0)); r.bal = bal; } }
+  return { byCur, waiting: ordersOf(bid).filter((o) => o.status === 'pi' && !(orderPaid(o) > 0)) };
+}
+function statementPdf(b) {
+  const st = settings(); const co = st.company; const t = st.trade; const company = co.name || 'Ark Diamond'; const { byCur, waiting } = statementRows(b.id);
+  const pdf = pdfDoc({ title: `Statement of account, ${b.name}`, author: company });
+  const M = 46, R = pdf.W - M, CW = R - M, BOTTOM = pdf.H - 66;
+  const NAVY = '#0B1124', GOLD = '#A47E35', INK = '#1E2533', MUTED = '#5F6878', LINE = '#DAD3C4', SOFT = '#F7F3EA';
+  let y = 0;
+  const top = (first) => {
+    pdf.addPage(); y = 58;
+    pdf.text(M, y, company.toUpperCase(), { f: 'TB', size: first ? 20 : 13, sp: first ? 2.4 : 1.6, color: NAVY });
+    pdf.text(R, y, 'STATEMENT OF ACCOUNT', { f: 'TB', size: first ? 12 : 9.5, sp: 1.4, color: GOLD, align: 'right' });
+    y += first ? 16 : 14;
+    if (first) { pdf.text(M, y, 'Laboratory-grown diamond jewellery', { size: 8.5, color: MUTED, sp: 0.2 }); pdf.text(R, y, `As of ${fmtDate(todayStr())}`, { size: 9, color: INK, align: 'right' }); }
+    else pdf.text(R, y, `${b.name}, continued`, { size: 8.5, color: MUTED, align: 'right' });
+    y += 12; pdf.line(M, y, R, y, { color: GOLD, w: 0.9 }); y += 24;
+  };
+  top(true);
+  const colW = (CW - 28) / 2; const X2 = M + colW + 28; const c = contactOf(b);
+  pdf.text(M, y, 'FROM', { f: 'B', size: 7.5, sp: 1.3, color: GOLD }); pdf.text(X2, y, 'TO', { f: 'B', size: 7.5, sp: 1.3, color: GOLD });
+  const block = (bx, rows) => { let yy = y + 15; for (const [s, f = 'R', size = 9] of rows) { if (!s) continue; for (const ln of pdfWrap(s, f, size, colW)) { pdf.text(bx, yy, ln, { f, size, color: INK }); yy += size + 3.6; } } return yy; };
+  const yl = block(M, [[company, 'B', 10.5], [co.address], [[co.whatsapp ? `Phone ${co.whatsapp}` : '', co.senderEmail].filter(Boolean).join('  ·  ')]]);
+  const yr = block(X2, [[b.name, 'B', 10.5], [b.address || [b.city, b.country].filter(Boolean).join(', ')], [c.email]]);
+  y = Math.max(yl, yr) + 14;
+  const COLS = [{ h: 'Date', w: 66 }, { h: 'Details', w: 0 }, { h: 'Order', w: 86 }, { h: 'Charged', w: 72, right: true }, { h: 'Paid', w: 72, right: true }, { h: 'Balance', w: 76, right: true }];
+  COLS[1].w = CW - COLS.reduce((a, x) => a + x.w, 0); const xs = []; let acc = M; for (const x of COLS) { xs.push(acc); acc += x.w; }
+  const thead = () => { pdf.rect(M, y, CW, 20, { fill: NAVY }); COLS.forEach((x, i) => pdf.text(x.right ? xs[i] + x.w - 5 : xs[i] + 5, y + 13.2, x.h.toUpperCase(), { f: 'B', size: 7.2, sp: 0.4, color: '#FFFFFF', align: x.right ? 'right' : 'left' })); y += 20; };
+  if (!byCur.size) { pdf.text(M, y + 10, 'No confirmed orders or payments yet.', { size: 10, color: INK }); y += 30; }
+  for (const [cur, rows] of byCur) {
+    if (y + 90 > BOTTOM) top(false);
+    pdf.text(M, y + 4, `IN ${cur}`, { f: 'B', size: 8, sp: 1.2, color: GOLD }); y += 12; thead();
+    rows.forEach((r, i) => {
+      const det = pdfWrap(r.doc, 'R', 8.6, COLS[1].w - 10); const h = det.length * 11 + 9;
+      if (y + h > BOTTOM) { top(false); thead(); }
+      if (i % 2) pdf.rect(M, y, CW, h, { fill: SOFT });
+      const ty = y + 13;
+      pdf.text(xs[0] + 5, ty, fmtDate(r.at), { size: 8.6, color: INK });
+      det.forEach((ln, k) => pdf.text(xs[1] + 5, ty + k * 11, ln, { size: 8.6, color: INK }));
+      pdf.text(xs[2] + 5, ty, pdfFit(r.ref || '', 'R', 8.2, COLS[2].w - 8), { size: 8.2, color: MUTED });
+      if (r.debit) pdf.text(xs[3] + COLS[3].w - 5, ty, num2(r.debit), { size: 8.6, color: INK, align: 'right' });
+      if (r.credit) pdf.text(xs[4] + COLS[4].w - 5, ty, num2(r.credit), { size: 8.6, color: INK, align: 'right' });
+      pdf.text(xs[5] + COLS[5].w - 5, ty, num2(r.bal), { f: 'B', size: 8.6, color: INK, align: 'right' });
+      y += h;
+    });
+    const charged = round2(rows.reduce((a, r) => a + (r.debit || 0), 0)), paid = round2(rows.reduce((a, r) => a + (r.credit || 0), 0)), bal = round2(charged - paid);
+    pdf.line(M, y, R, y, { color: LINE, w: 0.8 }); y += 16;
+    if (y + 40 > BOTTOM) top(false);
+    pdf.text(xs[3] - 8, y, 'Total', { f: 'B', size: 9, color: INK, align: 'right' }); pdf.text(xs[3] + COLS[3].w - 5, y, num2(charged), { f: 'B', size: 9, color: INK, align: 'right' }); pdf.text(xs[4] + COLS[4].w - 5, y, num2(paid), { f: 'B', size: 9, color: INK, align: 'right' }); y += 16;
+    pdf.text(R, y, bal > 0 ? `Balance due: ${fmtMoney(bal, cur)}` : bal < 0 ? `In credit: ${fmtMoney(-bal, cur)}` : 'Nothing due', { f: 'TB', size: 11, color: bal > 0 ? NAVY : INK, align: 'right' }); y += 26;
+  }
+  const notes = [];
+  if (waiting.length) notes.push(`Not included, waiting for the advance: ${waiting.map((o) => `proforma ${o.number} for ${fmtMoney(orderTotal(o), o.currency)}`).join('; ')}.`);
+  if (t.accountNo) notes.push(`Bank: ${[t.beneficiary || company, t.bankName, t.bankBranch].filter(Boolean).join(', ')}. Account ${t.accountNo}${t.swift ? `, SWIFT ${t.swift}` : ''}${t.ifsc ? `, IFSC ${t.ifsc}` : ''}.`);
+  notes.push('Please tell us if anything here does not match your records.');
+  for (const n of notes) { const ls = pdfWrap(n, 'R', 8.8, CW); if (y + ls.length * 12 > BOTTOM) top(false); ls.forEach((ln) => { pdf.text(M, y, ln, { size: 8.8, color: MUTED }); y += 12; }); y += 6; }
+  return pdf.bytes();
+}
+const HUID_RE = /^[A-Z0-9]{6}$/;
+
 /* ================= reports ================= */
 // Anyone who has written to us, or we to them, counts as contacted, so replies never outnumber contacts.
 const sentAny = (done) => !!done && Object.values(done).some((x) => x && (x.how === 'sent' || x.how === 'done'));
@@ -3807,10 +4523,10 @@ function render() {
   restoreFocus(f);
 }
 /* ---------- shell: the bar with the page name, the tab bar and the More sheet, on every screen ---------- */
-const PAGE_TITLE = { today: 'Today', showrooms: 'Showrooms', leads: 'Leads', orders: 'Orders', buyers: 'Buyers', meetings: 'Meetings', cities: 'Campaigns', city: 'Campaigns', trips: 'Visits', trip: 'Visits', designs: 'Designs', prices: 'Prices', calendar: 'Calendar', reports: 'Reports', sequence: 'Messages', connections: 'Connections' };
+const PAGE_TITLE = { today: 'Today', showrooms: 'Showrooms', leads: 'Leads', orders: 'Orders', buyers: 'Buyers', meetings: 'Meetings', cities: 'Campaigns', city: 'Campaigns', trips: 'Visits', trip: 'Visits', designs: 'Designs', prices: 'Prices', calendar: 'Calendar', reports: 'Reports', sequence: 'Messages', connections: 'Connections', workshop: 'Workshop' };
 const pageTitle = () => PAGE_TITLE[S.route.view] || 'Today';
 const TAB_VIEWS = ['today', 'showrooms', 'leads', 'orders'];
-const MORE_VIEWS = ['buyers', 'meetings', 'cities', 'trips', 'designs', 'prices', 'calendar', 'reports', 'sequence', 'connections'];
+const MORE_VIEWS = ['buyers', 'meetings', 'cities', 'trips', 'designs', 'prices', 'workshop', 'calendar', 'reports', 'sequence', 'connections'];
 const MORE_ICON = '<svg class="svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor"/></svg>';
 const shellHtml = {};
 function setShell(id, html) { const el = document.getElementById(id); if (!el || shellHtml[id] === html) return; shellHtml[id] = html; el.innerHTML = html; }
@@ -3843,7 +4559,7 @@ function initShell() {
 }
 function renderNav() {
   const waiting = allBiz().filter(needsReply).length; const ordersDue = orderTodos().length; const meetToday = meetingsToday().length;
-  const items = [['today', 'Today', 'inbox', waiting], ['showrooms', 'Showrooms', 'store', 0], ['leads', 'Leads', 'chat', waiting], ['orders', 'Orders', 'receipt', ordersDue], ['buyers', 'Buyers', 'people', 0], ['meetings', 'Meetings', 'meet', meetToday], ['cities', 'Campaigns', 'megaphone', 0], ['trips', 'Visits', 'map', 0], ['designs', 'Designs', 'gem', 0], ['prices', 'Prices', 'calc', 0], ['calendar', 'Calendar', 'calendar', 0], ['reports', 'Reports', 'bars', 0], ['sequence', 'Messages', 'route', 0], ['connections', 'Connections', 'plug', 0]];
+  const items = [['today', 'Today', 'inbox', waiting], ['showrooms', 'Showrooms', 'store', 0], ['leads', 'Leads', 'chat', waiting], ['orders', 'Orders', 'receipt', ordersDue], ['buyers', 'Buyers', 'people', 0], ['meetings', 'Meetings', 'meet', meetToday], ['cities', 'Campaigns', 'megaphone', 0], ['trips', 'Visits', 'map', 0], ['designs', 'Designs', 'gem', 0], ['prices', 'Prices', 'calc', 0], ['workshop', 'Workshop', 'tool', jobsLate().length], ['calendar', 'Calendar', 'calendar', 0], ['reports', 'Reports', 'bars', 0], ['sequence', 'Messages', 'route', 0], ['connections', 'Connections', 'plug', 0]];
   const cur = S.route.view === 'city' ? 'cities' : S.route.view === 'trip' ? 'trips' : S.route.view;
   const link = ([k, label, i, n]) => `<a href="#${k}" ${cur === k ? 'aria-current="page"' : ''}>${ico(i)}<span>${label}</span>${n ? `<span class="badge" aria-label="${n} waiting">${n}</span>` : ''}</a>`;
   const byKey = Object.fromEntries(items.map((x) => [x[0], x]));
@@ -3851,7 +4567,7 @@ function renderNav() {
   setShell('tabbar', TAB_VIEWS.map((k) => link(byKey[k])).join('') + `<button type="button" id="tab-more" data-act="more" aria-haspopup="dialog" aria-controls="more" ${MORE_VIEWS.includes(cur) ? 'aria-current="page"' : ''}>${MORE_ICON}<span>More</span></button>`);
   const more = $('#tab-more'); if (more) more.setAttribute('aria-expanded', String(moreOpen()));
   setShell('more-nav', MORE_VIEWS.map((k) => link(byKey[k])).join(''));
-  const total = S.campaigns.size + S.businesses.size + S.quotes.size + S.samples.size + S.broadcasts.size + S.posts.size + S.orders.size + S.prices.size + S.trips.size + S.places.size + S.research.size + S.meetings.size;
+  const total = S.campaigns.size + S.businesses.size + S.quotes.size + S.samples.size + S.broadcasts.size + S.posts.size + S.orders.size + S.prices.size + S.trips.size + S.places.size + S.research.size + S.meetings.size + S.jobs.size + S.stones.size + S.cases.size;
   const modeNote = S.mode === 'db' ? `<b>${total.toLocaleString('en-US')}</b> of ${CAP.toLocaleString('en-US')} records used.` : S.mode === 'local' ? "<b>Practice mode.</b> Changes here aren't saved." : '';
   const foot = `${modeNote}<br>Channels connect at the end.`;
   setShell('more-foot', foot);
@@ -3861,7 +4577,7 @@ function viewHtml() {
     return '<div class="loading"><h1>Ark Diamond Outreach</h1><p>Loading your campaigns, buyers and leads.</p></div>';
   }
   const v = S.route.view;
-  const body = v === 'meetings' ? meetingsView() : v === 'showrooms' ? showroomsView() : v === 'cities' ? citiesView() : v === 'city' ? cityView(S.route.id) : v === 'buyers' ? buyersView() : v === 'leads' ? leadsView() : v === 'calendar' ? calendarView() : v === 'reports' ? reportsView() : v === 'sequence' ? sequenceView() : v === 'connections' ? connectionsView() : v === 'orders' ? ordersView() : v === 'prices' ? pricesView() : v === 'designs' ? designsView() : v === 'trips' ? tripsView() : v === 'trip' ? tripView(S.route.id) : todayView();
+  const body = v === 'meetings' ? meetingsView() : v === 'showrooms' ? showroomsView() : v === 'cities' ? citiesView() : v === 'city' ? cityView(S.route.id) : v === 'buyers' ? buyersView() : v === 'leads' ? leadsView() : v === 'calendar' ? calendarView() : v === 'reports' ? reportsView() : v === 'sequence' ? sequenceView() : v === 'connections' ? connectionsView() : v === 'orders' ? ordersView() : v === 'prices' ? pricesView() : v === 'designs' ? designsView() : v === 'workshop' ? workshopView() : v === 'trips' ? tripsView() : v === 'trip' ? tripView(S.route.id) : todayView();
   const moved = !S.device && MOVED_TO ? `<div class="banner">${ico('alert')}<p><b>Your app has moved.</b> Use Ark Diamond from your iPhone home screen or at <a href="${MOVED_TO}" target="_blank" rel="noopener">yumitdungrani.github.io</a>. Your buyers, orders and replies are kept there now, and this copy in Claude is no longer updated.</p></div>` : '';
   return moved + (S.mode === 'local' ? `<div class="banner">${ico('alert')}<p><b>Practice mode.</b> This copy can't reach your saved data, so nothing you do here is kept. Open Ark Diamond Outreach in Claude to work with your real cities and leads.</p></div>` : '') + body;
 }
@@ -4047,7 +4763,7 @@ function todayView() {
   const retrySpan = Math.max(0, ...stepsFor('retry').map((x) => Number(x.day) || 0));
   const pitchNames = [...new Set(t.pitch.map((x) => x.name))];
   const visitsToday = tripsList().some((tr) => (tr.stops || []).some((st) => tripDay(tr.startDate, st.day) === todayStr()));
-  const quiet = !gmailOn() && !visitsToday && !t.news.due && ![t.waiting, t.tasks, t.emails, t.orders, t.bcs, t.samples, t.reminders, t.meetings, t.retry, t.hot, t.requests, t.signups, t.answers, t.drift, t.salesDue].some((x) => x.length);
+  const quiet = !gmailOn() && !visitsToday && !t.news.due && ![t.waiting, t.tasks, t.emails, t.orders, t.bcs, t.samples, t.reminders, t.meetings, t.retry, t.hot, t.requests, t.signups, t.answers, t.drift, t.salesDue].some((x) => x.length) && !todayExtras();
   return `
   ${helloCard(t)}
   ${researchBanner()}
@@ -4066,6 +4782,10 @@ function todayView() {
   ${t.hot.length ? `<section class="section" id="sec-hot"><h2>Interested shops <span class="count">${t.hot.length}</span></h2><p class="hint">They opened your catalogue or prices this week. The keenest come first: price-list opens, designs looked at and the sample kit count most. Follow up while you're on their mind.</p><div class="list">${t.hot.map(hotItem).join('')}</div></section>` : ''}
   ${t.meetings.length ? `<section class="section" id="sec-meetings"><h2>Meetings today <span class="count">${t.meetings.length}</span></h2><div class="list">${t.meetings.map(meetingItem).join('')}</div></section>` : ''}
   ${t.reminders.length ? `<section class="section" id="sec-reminders"><h2>Reminders <span class="count">${t.reminders.length}</span></h2><div class="list">${t.reminders.map(reminderItem).join('')}</div></section>` : ''}
+  ${bookedTodaySection()}
+  ${casesTodaySection()}
+  ${jobsTodaySection()}
+  ${exportTodaySection()}
   ${t.orders.length ? `<section class="section"><h2>Orders <span class="count">${t.orders.length}</span></h2><div class="list">${t.orders.map(({ o, t: td }) => orderItem(o, td)).join('')}</div></section>` : ''}
   ${newsSection(t.news)}
   ${t.salesDue.length ? `<section class="section" id="sec-sales"><h2>Ask what sold <span class="count">${t.salesDue.length}</span></h2><div class="list">${t.salesDue.map(salesDueItem).join('')}</div></section>` : ''}
@@ -4830,14 +5550,15 @@ function ordersView() {
     const needs = todo.filter(({ o }) => hit(o)); const rest = open.filter((o) => !todoIds.has(o.id) && hit(o));
     body = `${needs.length ? `<section class="section"><h2>Needs you <span class="count">${needs.length}</span></h2>${cards(needs)}</section>` : ''}
     ${rest.length ? `<section class="section"><h2>Open <span class="count">${rest.length}</span></h2>${cards(rest.map((o) => ({ o, t: null })))}</section>` : ''}
-    ${needs.length || rest.length ? '' : emptyBox(q ? 'No open orders match.' : 'No open orders. Delivered and cancelled ones are under Done.')}`;
+    ${needs.length || rest.length ? '' : emptyBox(q ? 'No open orders match.' : 'No open orders. Delivered and cancelled ones are under Done.')}
+    ${((list) => (list.length ? `<section class="section" id="sec-exportmoney"><h2>Export money to close <span class="count">${list.length}</span></h2><p class="hint">Shipped abroad, and either money still to come in or no e-BRC from your bank yet. RBI asks for the full value within ${realiseMonths()} months of shipping.</p><div class="list">${list.map(exportMoneyItem).join('')}</div></section>` : ''))(all.filter((o) => hit(o) && exportMoneyOpen(o)))}`;
   } else if (tab === 'clients') body = clientsPart(all, hit);
   else {
     const list = (tab === 'done' ? closed : all).filter(hit).slice(0, 60);
     body = list.length ? cards(list.map((o) => ({ o, t: isOpenOrder(o) ? orderTodo(o) : null }))) : emptyBox(q ? 'No orders match.' : 'Nothing here yet.');
   }
   return `<header class="head"><div><h1>Orders</h1></div>
-    <div class="actions"><button class="btn primary" data-act="order-new">${ico('plus')}New order</button><a class="btn" href="#prices">${ico('calc')}Prices</a></div></header>
+    <div class="actions"><button class="btn primary" data-act="order-new">${ico('plus')}New order</button><a class="btn" href="#prices">${ico('calc')}Prices</a>${all.some((o) => o.tax || o.export) ? `<button class="btn" data-act="gst-file">${ico('download')}GST file</button>` : ''}</div></header>
   ${all.length ? `<div class="filters"><input class="input search" id="or-q" type="search" placeholder="Search buyer or order number" value="${esc(fo.q)}" data-filter="orders.q" aria-label="Search orders"></div>
   ${seg('orders', tab, [['open', `Open ${open.length}`], ['done', `Done ${closed.length}`], ['all', `All ${all.length}`], ['clients', 'By client']])}` : ''}
   <div class="tiles">${tile(open.length, 'Open orders')}${tile(waitingPay, 'Waiting for payment')}${tile(toShip, 'Ready to ship')}${tile(all.filter((o) => o.status === 'delivered').length, 'Delivered')}</div>
@@ -4863,7 +5584,7 @@ function ordersPanel(b) {
   return `<section class="panel"><h3>Orders</h3>${list.length ? list.map((o) => { const t = orderTodo(o); return `<div class="srow"><div class="stack"><div class="title-row"><button class="linkish" data-act="order-open" data-id="${esc(o.id)}">${esc(o.number)}</button><span class="chip ${ORDER_TONE[o.status] || ''}">${esc(ORDER_LABEL[o.status] || o.status)}</span></div>
       <div class="meta"><span>${esc(fmtMoney(orderTotal(o), o.currency))}</span><span>${esc(fmtMoney(orderPaid(o), o.currency))} received</span><span>${esc(fmtDay(o.piDate))}</span></div>${t ? `<div><span class="chip ${t.tone}">${esc(t.text)}</span></div>` : ''}</div>
       <div class="actions"><button class="btn small" data-act="order-open" data-id="${esc(o.id)}">Open</button></div></div>`; }).join('') : '<p class="hint">When they confirm an order, send a proforma invoice from here, then track the payments and shipping.</p>'}
-    <div><button class="btn small" data-act="order-new" data-id="${esc(b.id)}">${ico('receipt')}New proforma invoice</button></div></section>`;
+    <div class="actions"><button class="btn small" data-act="order-new" data-id="${esc(b.id)}">${ico('receipt')}New proforma invoice</button>${list.some((o) => o.status !== 'cancelled') ? `<button class="btn small quiet" data-act="statement-pdf" data-id="${esc(b.id)}">${ico('download')}Statement of account</button>` : ''}</div></section>`;
 }
 // Report numbers grouped by lab: "IGI LG612345678, LG612345679 · GIA 2211478950"
 function certsText(certs) {
@@ -4871,15 +5592,17 @@ function certsText(certs) {
   return [...by.entries()].map(([lab, nos]) => `${lab === 'Other' ? '' : lab + ' '}${nos.join(', ')}`).join(' · ');
 }
 function certPanel(o) {
-  const lines = (o.lines || []).filter((l) => Number(l.qty) > 0); const have = lines.some((l) => (l.certs || []).length); const b = S.businesses.get(o.businessId);
+  const lines = (o.lines || []).filter((l) => Number(l.qty) > 0); const b = S.businesses.get(o.businessId);
+  const india = inIndia((o.buyer || {}).country || (b && b.country) || ''); const have = lines.some((l) => (l.certs || []).length || (l.huid || []).length);
   if (S.ui.certEdit !== o.id) {
-    return `<section class="panel" id="certs-${esc(o.id)}"><h3>Grading reports</h3>${have ? `<dl class="kv">${(o.lines || []).map((l) => ((l.certs || []).length ? `<dt>${esc(trunc(l.desc || 'Item', 70))}</dt><dd class="mono sel">${esc(certsText(l.certs))}</dd>` : '')).join('')}</dl>` : `<p class="hint" style="margin:0">Add the report number of each piece. ${b ? esc(b.name) : 'The shop'} can check IGI and GIA reports from its order page, and the numbers go on the packing list and invoice.</p>`}
-      <div><button type="button" class="btn small" data-act="cert-edit" data-id="${esc(o.id)}">${ico('doc')}${have ? 'Change the report numbers' : 'Add report numbers'}</button></div></section>`;
+    return `<section class="panel" id="certs-${esc(o.id)}"><h3>${india ? 'Grading reports and HUID' : 'Grading reports'}</h3>${have ? `<dl class="kv">${(o.lines || []).map((l) => ((l.certs || []).length || (l.huid || []).length ? `<dt>${esc(trunc(l.desc || 'Item', 70))}</dt><dd class="mono sel">${esc([certsText(l.certs), (l.huid || []).length ? `HUID ${l.huid.join(', ')}` : ''].filter(Boolean).join(' · '))}</dd>` : '')).join('')}</dl>` : `<p class="hint" style="margin:0">Add the report number of each piece${india ? ', and the HUID the hallmarking centre gives each gold piece' : ''}. ${b ? esc(b.name) : 'The shop'} can check IGI and GIA reports from its order page, and the numbers go on the packing list and invoice.</p>`}
+      <div><button type="button" class="btn small" data-act="cert-edit" data-id="${esc(o.id)}">${ico('doc')}${have ? 'Change the numbers' : india ? 'Add report numbers and HUID' : 'Add report numbers'}</button></div></section>`;
   }
-  return `<section class="panel" id="certs-${esc(o.id)}"><h3>Grading reports</h3>${(o.lines || []).map((l, i) => (Number(l.qty) > 0 ? `<div class="certline"><div class="sub">${esc(trunc(l.desc || 'Item', 90))} · ${esc(l.qty)} ${Number(l.qty) === 1 ? 'piece' : 'pieces'}</div>
+  return `<section class="panel" id="certs-${esc(o.id)}"><h3>${india ? 'Grading reports and HUID' : 'Grading reports'}</h3>${(o.lines || []).map((l, i) => (Number(l.qty) > 0 ? `<div class="certline"><div class="sub">${esc(trunc(l.desc || 'Item', 90))} · ${esc(l.qty)} ${Number(l.qty) === 1 ? 'piece' : 'pieces'}</div>
       <div class="grid3"><div class="field"><label for="ct-${i}-lab">Lab</label>${selectHtml(`ct-${i}-lab`, `data-k="ct.${i}.lab"`, CERT_LABS.map((x) => [x, x]), fv(`ct.${i}.lab`, ((l.certs || [])[0] || {}).lab || 'IGI'))}</div>
-      <div class="field span2"><label for="ct-${i}-nos">Report numbers, one for each piece</label><input class="input mono" id="ct-${i}-nos" data-k="ct.${i}.nos" value="${esc(fv(`ct.${i}.nos`, (l.certs || []).map((c) => c.no).join(', ')))}" placeholder="e.g. LG612345678, LG612345679"></div></div></div>` : '')).join('')}
-    <div class="actions"><button type="button" class="btn primary" data-act="cert-save" data-id="${esc(o.id)}">${ico('check')}Save report numbers</button><button type="button" class="btn quiet" data-act="cert-cancel">Cancel</button></div></section>`;
+      <div class="field span2"><label for="ct-${i}-nos">Report numbers, one for each piece</label><input class="input mono" id="ct-${i}-nos" data-k="ct.${i}.nos" value="${esc(fv(`ct.${i}.nos`, (l.certs || []).map((c) => c.no).join(', ')))}" placeholder="e.g. LG612345678, LG612345679"></div></div>
+      ${india ? `<div class="field"><label for="ct-${i}-huid">HUID, one for each hallmarked piece</label><input class="input mono" id="ct-${i}-huid" data-k="ct.${i}.huid" value="${esc(fv(`ct.${i}.huid`, (l.huid || []).join(', ')))}" placeholder="6 letters or digits each, e.g. A1B2C3" autocapitalize="characters" autocomplete="off"></div>` : ''}</div>` : '')).join('')}
+    <div class="actions"><button type="button" class="btn primary" data-act="cert-save" data-id="${esc(o.id)}">${ico('check')}Save the numbers</button><button type="button" class="btn quiet" data-act="cert-cancel">Cancel</button></div></section>`;
 }
 function makePanel(o) {
   const m = o.make || {}; const live = o.status === 'production'; const b = S.businesses.get(o.businessId);
@@ -4946,7 +5669,8 @@ function orderDrawer(o) {
   if ((o.cad || []).length && o.cad.every((c) => c.answer && c.answer.decision === 'ok')) AUTO.cad = ['CAD approved by the buyer', true];
   if ((o.finished || []).length) AUTO.photos = ['Photos of the finished pieces on their page', true];
   { const ls = (o.lines || []).filter((l) => Number(l.qty) > 0); if (ls.some((l) => (l.certs || []).length)) AUTO.certs = ['Grading report numbers on their page', ls.every((l) => (l.certs || []).length >= Number(l.qty))]; }
-  const FLOW = india ? ['@pi', '@advance', 'cad', 'photos', 'certs', '@balance', '@tax', 'insured', '@delivered'] : ['@pi', '@advance', 'cad', 'photos', 'certs', 'hallmark', '@balance', 'invoice', 'origin', 'export', 'insured', '@delivered'];
+  if (india) { const gold = (o.lines || []).filter((l) => Number(l.qty) > 0 && /^gold/.test(((lineDesign(l) || {}).inputs || {}).metal || '')); if (gold.length) AUTO.huid = ['HUID on each gold piece', gold.every((l) => (l.huid || []).length >= Number(l.qty))]; }
+  const FLOW = india ? ['@pi', '@advance', 'cad', 'photos', 'certs', 'huid', '@balance', '@tax', 'insured', '@delivered'] : ['@pi', '@advance', 'cad', 'photos', 'certs', 'hallmark', '@balance', 'invoice', 'origin', 'export', 'insured', '@delivered'];
   const checklist = `<section class="panel"><h3>${uk ? 'UK order checklist' : 'Order checklist'}</h3><div class="checklist">${FLOW.map((k) => {
     if (AUTO[k]) { const [label, on] = AUTO[k]; return `<div class="auto ${on ? 'on' : ''}">${ico(on ? 'check' : 'clock')}<span>${esc(label)}</span></div>`; }
     const c = ORDER_CHECKS.find((x) => x.k === k); if (!c || (c.uk && !uk)) return '';
@@ -4967,14 +5691,17 @@ function orderDrawer(o) {
     ${!off && (o.status === 'production' || (o.status === 'ready' && Object.values(o.make || {}).some(Boolean))) ? makePanel(o) : ''}
     ${!off && ['production', 'ready', 'shipped', 'delivered'].includes(o.status) ? finishedPanel(o) : ''}
     ${!off && o.status !== 'pi' ? certPanel(o) : ''}
+    ${!off ? jobsPanel(o) : ''}
+    ${casesPanel(o)}
+    ${isExportOrder(o) && (['shipped', 'delivered'].includes(o.status) || o.exportMoney) ? exportMoneyPanel(o) : ''}
     ${o.status === 'delivered' ? salesPanel(o) : ''}
     ${payments}${checklist}${items}
     <section class="panel"><h3>Details</h3><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>
-    <div class="actions">${off ? '' : btn('order-edit', 'Edit proforma')}${btn('order-pdf', 'Download PDF', { icon: 'download' })}${!off && o.status !== 'delivered' ? confirmBtn('ocancel:' + o.id, 'Cancel order', 'Tap again to cancel the order', 'order-cancel', `data-id="${esc(o.id)}"`) : ''}${(o.payments || []).length ? '' : confirmBtn('odel:' + o.id, 'Delete', 'Tap again to delete', 'order-delete', `data-id="${esc(o.id)}"`)}</div>
+    <div class="actions">${off ? '' : btn('order-edit', 'Edit proforma')}${btn('order-pdf', 'Download PDF', { icon: 'download' })}${!off && o.status !== 'pi' ? btn('order-tags', 'Piece tags', { icon: 'tag' }) : ''}${!off && o.status !== 'delivered' ? confirmBtn('ocancel:' + o.id, 'Cancel order', 'Tap again to cancel the order', 'order-cancel', `data-id="${esc(o.id)}"`) : ''}${(o.payments || []).length ? '' : confirmBtn('odel:' + o.id, 'Delete', 'Tap again to delete', 'order-delete', `data-id="${esc(o.id)}"`)}</div>
   </div>`;
 }
 function orderModal() {
-  const d = S.orderDraft; if (!d) return ''; const b = S.businesses.get(d.businessId); const ob = d.buyer || {};
+  const d = S.orderDraft; if (!d) return ''; const b = S.businesses.get(d.businessId); const ob = d.buyer || {}; const exw = exclWarn(d.lines, b);
   const buyers = allBiz().filter((x) => x.status !== 'rejected').sort((x, y) => (y.lead ? 1 : 0) - (x.lead ? 1 : 0) || x.name.localeCompare(y.name));
   const of = (k, label, type = 'text', extra = '') => `<div class="field"><label for="o-${k}">${label}</label><input class="input" id="o-${k}" type="${type}" data-o="${k}" value="${esc(d[k] ?? '')}" ${extra}></div>`;
   const bf = (k, label, type = 'text') => `<div class="field"><label for="ob-${k}">${label}</label><input class="input" id="ob-${k}" type="${type}" data-ob="${k}" value="${esc(ob[k] ?? '')}"></div>`;
@@ -4997,6 +5724,7 @@ function orderModal() {
         <label class="cell"><span class="ml">Unit price</span><input class="input" id="ol-${i}-p" type="number" min="0" step="0.01" data-ol="${i}.price" value="${esc(l.price)}" aria-label="Unit price, item ${i + 1}"></label>
         <span class="num">${esc(num2((Number(l.qty) || 0) * (Number(l.price) || 0)))}</span>
         <button type="button" class="btn small quiet" data-act="ol-remove" data-val="${i}" aria-label="Remove item ${i + 1}" ${d.lines.length < 2 ? 'disabled' : ''}>${ico('x')}</button></div>`).join('')}
+      ${exw}
       <div><button type="button" class="btn small" data-act="ol-add">${ico('plus')}Add an item</button></div>
     </div>
     ${d.kitCredit ? `<div class="kitcredit"><div class="field"><label for="o-kitcredit">Sample kit credit, ${esc(d.currency)}</label><input class="input" id="o-kitcredit" type="number" min="0" step="0.01" data-okit="amount" value="${esc(d.kitCredit.amount ?? '')}"></div><p class="hint">The kit you sent${d.kitCredit.sentAt ? ` on ${esc(fmtDay(d.kitCredit.sentAt))}` : ''} was promised off their first order.</p><button type="button" class="btn small quiet" data-act="okit-remove">${ico('x')}Don't take it off this order</button></div>` : ''}
@@ -5149,6 +5877,9 @@ function queueAutoPublish() {
 function pricesView() {
   const p = pcInputs(); const r = pcRates(); const c = calcPrice(p, r); const pr = settings().pricing;
   const pf = (k, label, step = 'any', ph = '') => `<div class="field"><label for="pc-${k}">${label}</label><input class="input" id="pc-${k}" type="number" min="0" step="${step}" inputmode="decimal" data-pc="${k}" value="${esc(p[k] ?? '')}" placeholder="${esc(ph)}"></div>`;
+  // a stone rate: typed, or taken from a parcel in your stone stock
+  const sr = (i, label) => { const sid = p['stone' + i]; const st = sid ? S.stones.get(sid) : null; const opts = stonesAll().filter((x) => stoneLeft(x) > 0 || x.id === sid);
+    return `<div class="field"><label for="pc-rate${i}">${label}</label>${st ? `<input class="input" id="pc-rate${i}" type="number" value="${esc(st.costPerCt)}" disabled>` : `<input class="input" id="pc-rate${i}" type="number" min="0" step="any" inputmode="decimal" data-pc="rate${i}" value="${esc(p['rate' + i] ?? '')}">`}${opts.length ? selectHtml(`pc-stone${i}`, `data-pc="stone${i}" aria-label="${i === 1 ? 'Centre stone' : 'Small stones'} from your stone stock"`, opts.map((x) => [x.id, `${stoneLabel(x)}, ${inr(x.costPerCt)} a carat`]), sid || '', 'Typed rate, not from stock') : ''}${sid && !st ? '<span class="hint">That parcel was deleted, so the typed rate is used.</span>' : ''}</div>`; };
   const rf = (k, label) => `<div class="field"><label for="rt-${k}">${label}</label><input class="input" id="rt-${k}" type="number" min="0" step="any" inputmode="decimal" data-rt="${k}" value="${esc((k in r.rates ? r.rates[k] : r[k]) ?? '')}" placeholder="Today's rate"></div>`;
   const parts = [[`Metal: ${Number(p.weight) || 0} g of ${METAL_SHORT[p.metal] || ''} at ${inr(c.fine * (PURITY[p.metal] || 1))} a gram`, c.metal], [`Wastage, ${Number(p.wastage) || 0}%`, c.wastage], [`Making, ${inr(p.makingPerG)} a gram`, c.making], ['Setting and finishing', c.setting], ['Laboratory-grown diamonds', c.diamonds], ['Plating, certificate and other', c.extras]].filter(([, v]) => v > 0);
   const fx = Object.entries(c.fx); const rpr = { ...pr, retailMarkup: r.retailMarkup, retailVat: r.retailVat }; const rv = retailOf(rpr); const shop = shopPrice(c.fx.GBP, rpr);
@@ -5163,12 +5894,13 @@ function pricesView() {
       <div class="grid3"><div class="field"><label for="rt-round">Round prices up to</label>${selectHtml('rt-round', 'data-rt="round"', [['1', 'The nearest 1'], ['5', 'The nearest 5'], ['10', 'The nearest 10'], ['0', "Don't round"]], String(r.round ?? 5))}</div>${sf('retailMarkup', 'UK shop mark-up, ×')}${sf('retailVat', 'UK VAT, %')}</div>
       <div class="actions"><button class="btn primary" data-act="pc-save-rates">${ico('check')}Save rates</button><span class="hint">Saved rates also fill the US$ rate on quotes and invoices.</span></div>
       ${ratesCheckLine()}</div></section>
+  ${breaksPanel()}
   <div class="calc">
     <section class="panel"><h3>The piece</h3>
       <div class="grid2"><div class="field"><label for="pc-code">Design code or name</label><input class="input" id="pc-code" data-pc="code" value="${esc(p.code || '')}" placeholder="e.g. AR-101 halo ring"></div>
         <div class="field"><label for="pc-metal">Metal</label>${selectHtml('pc-metal', 'data-pc="metal"', METALS.map(([k, l]) => [k, l]), p.metal)}</div></div>
       <div class="grid3 nums">${pf('weight', 'Net metal weight, g', '0.01')}${pf('wastage', 'Wastage, %', '0.1')}${pf('makingPerG', 'Making, ₹ a gram')}</div>
-      <div class="grid2 nums">${pf('ct1', 'Centre stone, ct', '0.01')}${pf('rate1', 'Centre stone, ₹ a carat')}${pf('ct2', 'Small stones, total ct', '0.01')}${pf('rate2', 'Small stones, ₹ a carat')}</div>
+      <div class="grid2 nums">${pf('ct1', 'Centre stone, ct', '0.01')}${sr(1, 'Centre stone, ₹ a carat')}${pf('ct2', 'Small stones, total ct', '0.01')}${sr(2, 'Small stones, ₹ a carat')}</div>
       <div class="grid3 nums">${pf('setting', 'Setting and finishing, ₹')}${pf('plating', 'Plating, ₹')}${pf('cert', 'Certificate, ₹')}${pf('other', 'Packing and other, ₹')}${pf('margin', 'Your margin, %', '0.1')}${pf('shipping', 'Shipping and insurance, ₹')}</div>
       <div class="grid2 nums">${pf('fixed', 'Or a set wholesale price', '0.01', 'From your price list')}<div class="field"><label for="pc-fixedCur">Set price in</label>${selectHtml('pc-fixedCur', 'data-pc="fixedCur"', [['INR', '₹ rupees'], ...FX.map(([k]) => [k, k])], p.fixedCur || 'INR')}</div></div>
       ${Number(p.fixed) > 0 ? '<p class="hint" style="margin:0">The set price replaces the working-out. Other currencies follow the rates you save.</p>' : ''}
@@ -5793,8 +6525,8 @@ function designCard(d, cur, r, soldMap) {
     <div class="dphoto">${src ? `<img src="${esc(src)}" alt="${esc(designName(d))}">` : ph ? '<span class="sub">Loading photo…</span>' : `<button type="button" class="btn small" data-act="design-photos" data-id="${esc(d.id)}">${ico('camera')}Add photos</button>`}</div>
     <div class="stack"><b>${esc(designName(d))}</b><span class="sub">${esc(localTerms(pcDesc({ ...p, code: '' }), focusNow().country))}</span>
       <div class="meta">${price ? `<span class="dprice">${esc(fxFmt(cur, price))}</span>` : '<span>Add today\'s rates in Prices</span>'}${cur === 'GBP' && shopPrice(price) ? `<span>Shop price about £${shopPrice(price).toLocaleString('en-GB')}</span>` : ''}${d.category ? `<span>${esc(DESIGN_CAT_LABEL[d.category] || '')}</span>` : ''}${(d.photos || []).length > 1 ? `<span>${d.photos.length} photos</span>` : ''}</div>
-      ${kitHas(d.id) || d.hidden || d.ready > 0 || d.video || sold ? `<div class="tags">${d.ready > 0 ? `<span class="chip good">${ico('box')}Ready to ship: ${esc(d.ready)}</span>` : ''}${sold >= 2 ? `<span class="chip gold">${ico('spark')}Best seller: ${esc(sold)} sold</span>` : sold ? `<span class="chip">${esc(sold)} sold</span>` : ''}${d.video ? `<span class="chip">${ico('play')}Video</span>` : ''}${kitHas(d.id) ? `<span class="chip gold">${ico('gem')}In the sample kit</span>` : ''}${d.hidden ? '<span class="chip">Not in the online catalogue</span>' : ''}</div>` : ''}</div>
-    <div class="actions">${moreMenu('d:' + d.id, `<button class="btn small" data-act="design-photos" data-id="${esc(d.id)}">${ico('camera')}Photos and video</button><button class="btn small" data-act="design-post" data-id="${esc(d.id)}">${ico('share')}Instagram post</button><button class="btn small" data-act="design-edit" data-id="${esc(d.id)}">Edit</button><button class="btn small" data-act="pc-load" data-id="${esc(d.id)}">${ico('calc')}Change the price</button>`)}</div>
+      ${kitHas(d.id) || d.hidden || d.ready > 0 || d.video || sold || exclusiveOf(d.id).length ? `<div class="tags">${exclusiveOf(d.id).map((x) => `<span class="chip accent">${ico('pin')}Exclusive in ${esc(x.city || x.country)}</span>`).join('')}${d.ready > 0 ? `<span class="chip good">${ico('box')}Ready to ship: ${esc(d.ready)}</span>` : ''}${sold >= 2 ? `<span class="chip gold">${ico('spark')}Best seller: ${esc(sold)} sold</span>` : sold ? `<span class="chip">${esc(sold)} sold</span>` : ''}${d.video ? `<span class="chip">${ico('play')}Video</span>` : ''}${kitHas(d.id) ? `<span class="chip gold">${ico('gem')}In the sample kit</span>` : ''}${d.hidden ? '<span class="chip">Not in the online catalogue</span>' : ''}</div>` : ''}</div>
+    <div class="actions">${moreMenu('d:' + d.id, `<button class="btn small" data-act="design-photos" data-id="${esc(d.id)}">${ico('camera')}Photos and video</button><button class="btn small" data-act="design-post" data-id="${esc(d.id)}">${ico('share')}Instagram post</button><button class="btn small" data-act="design-edit" data-id="${esc(d.id)}">Edit</button><button class="btn small" data-act="pc-load" data-id="${esc(d.id)}">${ico('calc')}Change the price</button><button class="btn small" data-act="excl-open" data-id="${esc(d.id)}">${ico('pin')}Exclusivity</button>`)}</div>
   </article>`;
 }
 function designsView() {
@@ -5802,7 +6534,7 @@ function designsView() {
   const list = all.filter((d) => cat === 'all' || (cat === 'ready' ? d.ready > 0 : (d.category || 'other') === cat));
   wantPhotos(list.map((d) => ((d.photos || [])[0] || {}).thumb));
   const n = S.designSel.size; const cats = DESIGN_CATS.filter(([k]) => all.some((d) => (d.category || 'other') === k));
-  return `<header class="head"><div><h1>Designs</h1><p>Your pieces with photos and today's prices. Tick a few to send a shop, make a PDF catalogue or start a quote.</p></div><div class="actions"><a class="btn primary" href="#prices">${ico('plus')}Add a design</a></div></header>
+  return `<header class="head"><div><h1>Designs</h1><p>Your pieces with photos and today's prices. Tick a few to send a shop, make a PDF catalogue or start a quote.</p></div><div class="actions"><a class="btn primary" href="#prices">${ico('plus')}Add a design</a>${S.prices.size ? `<button type="button" class="btn" data-act="product-sheet">${ico('download')}Product sheet</button>` : ''}</div></header>
   ${all.length ? catalogueSection(all) : designLoadSection(all)}
   ${all.length ? `<div class="filters">${selectHtml('d-cur', 'data-dcur="1" aria-label="Prices in"', [...FX.map(([c]) => [c, `Prices in ${c}`]), ['INR', 'Prices in INR, for India']], cur)}${selectHtml('d-lang', 'data-dlang="1" aria-label="Language of the PDF and the sharing text"', [['en', 'PDF in English'], ['fr', 'PDF en français']], designLang())}</div>${cats.length > 1 || all.some((d) => d.ready > 0) ? seg('dcat', cat, [['all', `All ${all.length}`], ...(all.some((d) => d.ready > 0) ? [['ready', `Ready to ship ${all.filter((d) => d.ready > 0).length}`]] : []), ...(cats.length > 1 ? cats.map(([k, l]) => [k, `${l} ${all.filter((d) => (d.category || 'other') === k).length}`]) : [])]) : ''}` : ''}
   ${list.length ? `<div class="designs">${list.map((d) => designCard(d, cur, r, soldMap)).join('')}</div>` : emptyBox(all.length ? 'No designs in this group.' : 'No designs yet. Import your list above, or work out a piece in Prices and tap Save to price list. It shows here, ready for photos.', `<a class="btn" href="#prices">${ico('calc')}Prices</a>`)}
@@ -5844,7 +6576,7 @@ function catalogueDoc(list) {
   });
   const k = sampleKit(); const ids = k ? k.ids.filter((id) => list.some((d) => d.id === id)) : [];
   return {
-    publishedAt: nowIso(), ratesAt: pr.ratesAt || '', retail: retailOf(pr), designs,
+    publishedAt: nowIso(), ratesAt: pr.ratesAt || '', retail: retailOf(pr), designs, breaks: priceBreaks(),
     company: { name: co.name || 'Ark Diamond', email: co.senderEmail || '', whatsapp: co.whatsapp || '', website: co.website || '', address: co.address || '' },
     kit: k && ids.length ? { ids, credit: k.credit, prices: Object.fromEntries([...FX.map(([cur]) => cur), 'INR'].map((cur) => [cur, kitPriceIn(cur, k)]).filter(([, v]) => v)) } : null,
   };
@@ -5939,8 +6671,8 @@ function designsPdf(list, cur, lang = 'en') {
   top();
   const rv = retailOf();
   const intro = fr
-    ? `Bijoux en diamants créés en laboratoire. Prix de gros en ${CUR_FR[cur] || cur}, au taux du ${fmtDateFr(todayStr())}.${cur === 'GBP' ? ` Les prix suggérés en magasin au Royaume-Uni comprennent une majoration de ${numFr(rv.markup)} fois et ${numFr(rv.vat)} % de TVA.` : ''}`
-    : localTerms(`Lab-grown diamond jewellery. Wholesale prices in ${cur} at today's rates, ${fmtDate(todayStr())}${cur === 'INR' ? `, plus ${GST_JEWELLERY}% GST` : ''}.${cur === 'GBP' ? ` Suggested UK shop prices use a ${rv.markup}× mark-up plus ${rv.vat}% VAT.` : ''}`, country);
+    ? `Bijoux en diamants créés en laboratoire. Prix de gros en ${CUR_FR[cur] || cur}, au taux du ${fmtDateFr(todayStr())}.${cur === 'GBP' ? ` Les prix suggérés en magasin au Royaume-Uni comprennent une majoration de ${numFr(rv.markup)} fois et ${numFr(rv.vat)} % de TVA.` : ''}${priceBreaks().length ? ` ${breaksText('fr')}` : ''}`
+    : localTerms(`Lab-grown diamond jewellery. Wholesale prices in ${cur} at today's rates, ${fmtDate(todayStr())}${cur === 'INR' ? `, plus ${GST_JEWELLERY}% GST` : ''}.${cur === 'GBP' ? ` Suggested UK shop prices use a ${rv.markup}× mark-up plus ${rv.vat}% VAT.` : ''}${priceBreaks().length ? ` ${breaksText()}` : ''}`, country);
   for (const ln of pdfWrap(intro, 'R', 9, CW)) { pdf.text(M, y, ln, { size: 9, color: MUTED }); y += 12; }
   y += 12;
   for (const d of list) {
@@ -5976,6 +6708,7 @@ function connectionsView() {
   return `<header class="head"><div><h1>Connections</h1><p>${gmailOn() ? 'Gmail is connected. The other channels connect at the end, and until then their steps are tasks you mark done.' : phoneMail() ? 'Email opens in your mail app. The other channels connect at the end, and until then their steps are tasks you mark done.' : 'Each channel connects at the end. Until then the app runs every step as a task you mark done.'}</p></div></header>
   <div class="cards">${CONNECTIONS.map((c) => c.key === 'email' && phoneMail() ? phoneMailCard() : c.key === 'email' && S.gm.state !== 'off' ? gmailCard() : `<div class="ccard"><h3>${ico(c.icon)}${esc(c.name)}</h3><span>${c.on ? `<span class="chip good">${ico('check')}Working</span>` : '<span class="chip">Not connected yet</span>'}</span><p>${esc(typeof c.does === 'function' ? c.does(days) : c.does)}</p><ul>${c.needs.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>`).join('')}</div>
   ${webSignupSection()}
+  ${alertsPanel()}
   <section class="section"><h2>Your company</h2><p class="hint">These fill the placeholders in every message. ${catalogueReady() ? 'Messages use your online catalogue (in Designs) for the catalogue and price-list links.' : "Add the catalogue and price-list links when they're ready, or put your designs online from Designs."}</p>
     <div class="panel"><div class="grid2">
       <div class="field"><label for="co-name">Company name</label><input class="input" id="co-name" data-k="co.name" value="${esc(f('co.name', co.name))}"></div>
@@ -6140,6 +6873,13 @@ function layerHtml() {
   if (L.kind === 'sample') return center(sampleModal());
   if (L.kind === 'designpost') return center(designPostModal());
   if (L.kind === 'broadcast') return center(broadcastModal());
+  if (L.kind === 'job') return center(jobModal());
+  if (L.kind === 'jobback') return center(jobBackModal());
+  if (L.kind === 'stone') return center(stoneModal());
+  if (L.kind === 'stoneuse') return center(stoneUseModal());
+  if (L.kind === 'gstfile') return center(gstFileModal());
+  if (L.kind === 'excl') return center(exclModal());
+  if (L.kind === 'casenote') return center(caseNoteModal());
   return '';
 }
 function closeBtn() { return `<button type="button" class="btn quiet" data-act="close-layer" aria-label="Close">${ico('x')}</button>`; }
@@ -6158,7 +6898,7 @@ function bizDrawer(b) {
     <div class="actions">${bizActions(b)}</div>
     <div class="actions"><button type="button" class="btn" data-act="meeting-new" data-id="${esc(b.id)}">${ico('meet')}Book a meeting</button><button type="button" class="btn" data-act="remind-new" data-id="${esc(b.id)}">${ico('clock')}Next reminder</button><button type="button" class="btn" data-act="call-new" data-id="${esc(b.id)}">${ico('phone')}Log a call</button></div>
     ${l ? leadPanel(b) : ''}
-    ${['found', 'rejected'].includes(b.status) ? '' : quotesPanel(b) + ordersPanel(b) + samplesPanel(b)}
+    ${['found', 'rejected'].includes(b.status) ? '' : quotesPanel(b) + ordersPanel(b) + samplesPanel(b) + exclusivePanel(b)}
     ${similarPanel(b)}
     ${catalogueViewsPanel(b)}
     ${['found', 'rejected'].includes(b.status) ? '' : shopPagesPanel(b)}
@@ -6386,6 +7126,8 @@ function quoteModal() {
     <div class="qlines">
       <div class="qhead"><span>Item</span><span>Qty</span><span>Unit price</span><span class="num">Amount</span><span></span></div>
       ${d.lines.map((l, i) => `<div class="qline"><input class="input" id="ql-${i}-d" data-ql="${i}.desc" value="${esc(l.desc)}" placeholder="e.g. 18K ring, 1 ct lab-grown diamond" aria-label="Item ${i + 1}"><input class="input" id="ql-${i}-q" type="number" min="0" step="1" data-ql="${i}.qty" value="${esc(l.qty)}" aria-label="Quantity, item ${i + 1}"><input class="input" id="ql-${i}-p" type="number" min="0" step="0.01" data-ql="${i}.price" value="${esc(l.price)}" aria-label="Unit price, item ${i + 1}"><span class="num">${esc(num2((Number(l.qty) || 0) * (Number(l.price) || 0)))}</span><button type="button" class="btn small quiet" data-act="ql-remove" data-val="${i}" aria-label="Remove item ${i + 1}" ${d.lines.length < 2 ? 'disabled' : ''}>${ico('x')}</button></div>`).join('')}
+      ${breakNote(d.lines, d.currency)}
+      ${exclWarn(d.lines, b)}
       <div><button type="button" class="btn small" data-act="ql-add">${ico('plus')}Add an item</button></div>
     </div>
     <div class="grid3">
@@ -6728,7 +7470,7 @@ function armed(key) {
   S.confirmKey = key; render(); setTimeout(() => { if (S.confirmKey === key) { S.confirmKey = ''; render(); } }, 5000);
   return false;
 }
-const CONFIRM_ACTS = ['team-remove', 'delete-campaign', 'delete-biz', 'remove-examples', 'seq-reset', 'bc-delete', 'ans-delete', 'pay-delete', 'order-cancel', 'order-delete', 'price-delete', 'trip-delete'];
+const CONFIRM_ACTS = ['team-remove', 'delete-campaign', 'delete-biz', 'remove-examples', 'seq-reset', 'bc-delete', 'ans-delete', 'pay-delete', 'order-cancel', 'order-delete', 'price-delete', 'trip-delete', 'job-delete', 'stone-delete', 'excl-remove', 'push-remove'];
 async function removeBuyer(bid) {
   for (const q of quotesOf(bid)) await write(() => Data.remove('quotes', q.id));
   for (const x of samplesOf(bid)) await write(() => Data.remove('samples', x.id));
@@ -6762,6 +7504,7 @@ async function onClick(e) {
   if (S.confirmKey && !CONFIRM_ACTS.includes(act)) S.confirmKey = '';
   switch (act) {
     case 'go': location.hash = el.dataset.href; break;
+    case 'go-stones': S.ui.wtab = 'stones'; location.hash = '#workshop'; break;
     case 'menu': {
       const k = el.dataset.key; S.ui.menu = S.ui.menu === k ? '' : k; render();
       const first = S.ui.menu ? $('.menu-acts [data-act], .menu-acts a[href]') : $(`[data-act="menu"][data-key="${CSS.escape(k)}"]`); if (first) first.focus({ preventScroll: true });
@@ -6843,6 +7586,7 @@ async function onClick(e) {
       if (g === 'rmpick') S.form['rm.pick'] = v;
       if (g === 'crhow') S.form['cr.how'] = v;
       if (g === 'dcat') S.ui.designCat = v;
+      if (g === 'wtab') S.ui.wtab = v;
       render(); break;
     }
     case 'lead-stage': S.filters.leads.view = 'replies'; S.filters.leads.tab = 'all'; S.filters.leads.stage = el.dataset.val; render(); break;
@@ -6852,6 +7596,35 @@ async function onClick(e) {
     case 'letters-pick': { const best = bestForLetters(); S.selection.clear(); best.forEach((b) => S.selection.add(b.id)); render(); toast(`${best.length} shops picked: the best fits with a full address. Untick any you'd rather skip, then tap Letters.`); break; }
     case 'letters': await printLetters([...S.selection]); break;
     case 'meeting-new': S.form = {}; openLayer({ kind: 'meeting', businessId: id || '' }); break;
+    case 'job-new': S.form = {}; openLayer({ kind: 'job', orderId: el.dataset.order || '' }); break;
+    case 'job-edit': S.form = {}; openLayer({ kind: 'job', id }); break;
+    case 'job-back': S.form = {}; openLayer({ kind: 'jobback', id }); break;
+    case 'job-delete': { if (!armed(el.dataset.key)) break; if (await write(() => Data.remove('jobs', id))) toast('Job deleted'); break; }
+    case 'stone-new': S.form = {}; openLayer({ kind: 'stone' }); break;
+    case 'stone-edit': S.form = {}; openLayer({ kind: 'stone', id }); break;
+    case 'stone-use': S.form = {}; openLayer({ kind: 'stoneuse', id }); break;
+    case 'stone-delete': { if (!armed(el.dataset.key)) break; if (await write(() => Data.remove('stones', id))) toast('Parcel deleted'); break; }
+    case 'statement-pdf': { const b = S.businesses.get(id); if (!b) break; await saveFile(`Statement-${fileSafe(b.name)}-${todayStr()}.pdf`, statementPdf(b)); break; }
+    case 'gst-file': S.form = {}; openLayer({ kind: 'gstfile' }); break;
+    case 'excl-open': S.form = {}; openLayer({ kind: 'excl', id }); break;
+    case 'push-on': await pushOn(); break;
+    case 'push-test': await pushTest(id); break;
+    case 'push-remove': { if (!armed(el.dataset.key)) break; const d = S.push.get(id); if (await write(() => Data.remove('push', id))) { toast('Removed: that device gets no more alerts'); if (d && d.endpoint === S.ui.pushHere) { try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && (await reg.pushManager.getSubscription()); if (sub) await sub.unsubscribe(); } catch { /* removed from the list anyway */ } S.ui.pushHere = ''; render(); } } break; }
+    case 'alerts-save': await saveAlerts(); break;
+    case 'booking-open': S.ui.bookOpen = true; clearForm('bk.'); render(); break;
+    case 'booking-cancel': S.ui.bookOpen = false; clearForm('bk.'); render(); break;
+    case 'booking-save': await saveBooking(); break;
+    case 'meeting-ack': if (await write(() => Data.update('meetings', id, { ack: true, ackAt: nowIso() }))) toast('Noted'); break;
+    case 'case-step': { const c = S.cases.get(id); const v = el.dataset.val; if (!c || !CASE_STATUS[v]) break; if (await write(() => Data.update('cases', id, { status: v, steps: { ...(c.steps || {}), [v]: todayStr() }, updatedAt: nowIso(), by: myName() }))) toast(`${CASE_STATUS[v]}. Their page shows it.`); break; }
+    case 'case-note': S.form = {}; openLayer({ kind: 'casenote', id }); break;
+    case 'excl-remove': { if (!armed(el.dataset.key)) break; await removeExclusive(el.dataset.val); break; }
+    case 'breaks-save': await saveBreaks(); break;
+    case 'breaks-add': S.ui.breakRows = Math.min(4, Math.max(priceBreaks().length, S.ui.breakRows || 0) + 1); render(); break;
+    case 'order-tags': { const o = S.orders.get(id); if (!o) break; const b = S.businesses.get(o.businessId); if (b && !b.custToken) await ensureShopPage(b, true); const pdf = await tagsPdf(S.orders.get(id)); if (pdf) await saveFile(`Tags-${fileSafe(o.number)}.pdf`, pdf); break; }
+    case 'product-sheet': await saveFile(`Product-sheet-${todayStr()}.xlsx`, productSheet()); break;
+    case 'em-edit': S.ui.emEdit = id; clearForm('em.'); render(); { const f = $('#layer #em-sbNo'); if (f) f.focus(); } break;
+    case 'em-cancel': S.ui.emEdit = ''; clearForm('em.'); render(); break;
+    case 'em-save': await saveExportMoney(id); break;
     case 'call-new': S.form = {}; openLayer({ kind: 'call', businessId: id }); break;
     case 'design-photos': openLayer({ kind: 'dphotos', id }); break;
     case 'domain-check': await runDomainCheck(true); break;
@@ -7202,10 +7975,13 @@ async function onClick(e) {
         if (!(Number(l.qty) > 0)) return l;
         const lab = CERT_LABS.includes(fv(`ct.${i}.lab`, ((l.certs || [])[0] || {}).lab || 'IGI')) ? fv(`ct.${i}.lab`, ((l.certs || [])[0] || {}).lab || 'IGI') : 'Other';
         const nos = [...new Set(String(fv(`ct.${i}.nos`, (l.certs || []).map((c) => c.no).join(', '))).split(/[\s,;]+/).map((x) => x.trim().slice(0, 40)).filter(Boolean))].slice(0, 60);
-        const { certs: _old, ...rest } = l; return nos.length ? { ...rest, certs: nos.map((no) => ({ lab, no })) } : rest;
+        const huid = [...new Set(String(fv(`ct.${i}.huid`, (l.huid || []).join(', '))).toUpperCase().split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))].slice(0, 60);
+        const { certs: _old, huid: _oldH, ...rest } = l; return { ...rest, ...(nos.length ? { certs: nos.map((no) => ({ lab, no })) } : {}), ...(huid.length ? { huid } : {}) };
       });
-      const n = lines.reduce((a, l) => a + (l.certs || []).length, 0); const pcs = lines.reduce((a, l) => a + (Number(l.qty) || 0), 0);
-      if (await write(() => Data.update('orders', id, { lines, updatedAt: nowIso() }))) { S.ui.certEdit = ''; clearForm('ct.'); toast(n ? `${n} report ${n === 1 ? 'number' : 'numbers'} saved${n < pcs ? `, ${pcs - n} ${pcs - n === 1 ? 'piece' : 'pieces'} still without one` : ''}` : 'Report numbers cleared'); }
+      const badH = lines.flatMap((l) => l.huid || []).filter((h) => !HUID_RE.test(h));
+      if (badH.length) { toast(`A HUID has 6 letters or digits: check ${badH.slice(0, 2).join(', ')}.`); break; }
+      const n = lines.reduce((a, l) => a + (l.certs || []).length, 0); const nh = lines.reduce((a, l) => a + (l.huid || []).length, 0); const pcs = lines.reduce((a, l) => a + (Number(l.qty) || 0), 0);
+      if (await write(() => Data.update('orders', id, { lines, updatedAt: nowIso() }))) { S.ui.certEdit = ''; clearForm('ct.'); toast(n || nh ? `${[n ? `${n} report ${n === 1 ? 'number' : 'numbers'}` : '', nh ? `${nh} HUID` : ''].filter(Boolean).join(' and ')} saved${n && n < pcs ? `, ${pcs - n} ${pcs - n === 1 ? 'piece' : 'pieces'} still without a report` : ''}` : 'Numbers cleared'); }
       break;
     }
     case 'order-save': await saveOrderDraft(); break;
@@ -7308,8 +8084,9 @@ async function onClick(e) {
       if (!code) { toast('Add a design code or name first.'); break; }
       if (!c.price && !c.fixed) { toast('Fill in the piece first.'); break; }
       const { buyer: _b, cur: _c, ...inputs } = p; const same = [...S.prices.values()].find((x) => String((x.inputs || {}).code || '').trim().toLowerCase() === code.toLowerCase());
-      const doc = { inputs: { ...inputs, code }, priceInr: Math.round(c.price), createdAt: same ? same.createdAt : nowIso(), updatedAt: nowIso(), isExample: false };
-      if (await write(() => Data.set('prices', same ? same.id : Data.newId('prices'), doc))) toast(same ? `${code} updated in your price list` : `${code} saved to your price list`);
+      // an existing design keeps its photos, video, kind, note and catalogue settings: only its price inputs change
+      const doc = { inputs: { ...inputs, code }, priceInr: Math.round(c.price), updatedAt: nowIso() };
+      if (await write(() => (same ? Data.update('prices', same.id, doc) : Data.set('prices', Data.newId('prices'), { ...doc, createdAt: nowIso(), isExample: false })))) toast(same ? `${code} updated in your price list` : `${code} saved to your price list`);
       break;
     }
     case 'pc-load': { const x = S.prices.get(id); if (!x) break; const keep = { buyer: S.pc.buyer, cur: S.pc.cur }; S.pc = { ...clone(x.inputs || {}), ...Object.fromEntries(Object.entries(keep).filter(([, v]) => v)) }; if (S.layer) { S.layer = null; S.form = {}; } if (location.hash !== '#prices') location.hash = '#prices'; render(); window.scrollTo(0, 0); toast(`${(x.inputs || {}).code || 'Design'} loaded`); break; }
@@ -7319,7 +8096,7 @@ async function onClick(e) {
       const b = S.businesses.get(pcInputs().buyer); if (!b) { toast('Choose the buyer to quote.'); break; }
       const p = pcInputs(); const c = calcPrice(p, pcRates()); const cur = p.cur || Object.keys(c.fx)[0] || 'GBP'; const price = c.fx[cur];
       if (!price) { toast(`Add the rupee rate for ${cur} first.`); break; }
-      S.quoteDraft = { businessId: b.id, currency: cur, incoterm: 'DAP', validUntil: addDays(todayStr(), 14), lines: [{ desc: localTerms(pcDesc(p), b.country), qty: 1, price }], shipping: '', notes: '', usdRate: fxUsd(cur) || '', landed: landedDefault(b) };
+      S.quoteDraft = { businessId: b.id, currency: cur, incoterm: 'DAP', validUntil: addDays(todayStr(), 14), lines: [{ desc: localTerms(pcDesc(p), b.country), qty: 1, price, list: price }], shipping: '', notes: '', usdRate: fxUsd(cur) || '', landed: landedDefault(b) };
       openLayer({ kind: 'quote', businessId: b.id }); break;
     }
 
@@ -7539,10 +8316,10 @@ function onInput(e) {
   }
   if (el.dataset.okit && S.orderDraft && S.orderDraft.kitCredit) { S.orderDraft.kitCredit = { ...S.orderDraft.kitCredit, amount: el.value }; if (e.type === 'input') scheduleQuiet(); }
   if (el.dataset.ob && S.orderDraft) { S.orderDraft.buyer = { ...(S.orderDraft.buyer || {}), [el.dataset.ob]: el.value }; if (['country', 'state', 'gstin'].includes(el.dataset.ob)) { if (el.tagName === 'SELECT') schedule(); else scheduleQuiet(); } }
-  if (el.dataset.ol && S.orderDraft) { const [i, f] = el.dataset.ol.split('.'); const line = S.orderDraft.lines[Number(i)]; if (line) line[f] = el.value; if (e.type === 'input' && f !== 'hs') scheduleQuiet(); }
+  if (el.dataset.ol && S.orderDraft) { const [i, f] = el.dataset.ol.split('.'); const line = S.orderDraft.lines[Number(i)]; if (line && f === 'qty') qtyBreak(line, el.value, S.orderDraft.currency); if (line) line[f] = el.value; if (e.type === 'input' && f !== 'hs') scheduleQuiet(); }
   if (el.dataset.pc) { S.pc[el.dataset.pc] = el.value; if (el.tagName === 'SELECT') schedule(); else if (e.type === 'input') scheduleQuiet(350); }
   if (el.dataset.rt) { S.rt[el.dataset.rt] = el.value; if (el.tagName === 'SELECT') schedule(); else if (e.type === 'input') scheduleQuiet(350); }
-  if (el.dataset.ql && S.quoteDraft) { const [i, f] = el.dataset.ql.split('.'); const line = S.quoteDraft.lines[Number(i)]; if (line) line[f] = el.value; if (e.type === 'input') scheduleQuiet(); }
+  if (el.dataset.ql && S.quoteDraft) { const [i, f] = el.dataset.ql.split('.'); const line = S.quoteDraft.lines[Number(i)]; if (line && f === 'qty') qtyBreak(line, el.value, S.quoteDraft.currency); if (line) line[f] = el.value; if (e.type === 'input') scheduleQuiet(); }
 }
 let quietT = 0;
 function scheduleQuiet(ms = 600) { clearTimeout(quietT); quietT = setTimeout(schedule, ms); }
@@ -7604,6 +8381,9 @@ async function onSubmit(e) {
     if (await write(() => Data.set('meetings', L.id || Data.newId('meetings'), doc))) { S.form = {}; closeLayer(); toast(`Meeting ${old ? 'changed' : 'booked'}: ${meetingWhen(d)}`); }
     return;
   }
+  if (['job', 'jobback', 'stone', 'stoneuse', 'gstfile'].includes(kind)) { await workshopSubmit(kind); return; }
+  if (kind === 'excl') { await saveExclusive(); return; }
+  if (kind === 'casenote') { const c = S.cases.get(S.layer.id); if (!c) { closeLayer(); return; } const reply = String(fv('cn.reply', c.reply || '')).trim().slice(0, 600); if (await write(() => Data.update('cases', c.id, { reply, replyAt: nowIso(), updatedAt: nowIso() }))) { clearForm('cn.'); closeLayer(); toast(reply ? 'Note saved. Their page shows it.' : 'Note removed'); } return; }
   if (kind === 'design') {
     const d = S.prices.get(S.layer.id); if (!d) { closeLayer(); return; }
     const code = String(fv('de.code', (d.inputs || {}).code || '')).trim(); if (!code) { toast('Add a code or name.'); return; }
@@ -7614,7 +8394,7 @@ async function onSubmit(e) {
   if (kind === 'dquote') {
     const b = S.businesses.get(fv('dq.buyer', '')); if (!b) { toast('Choose the shop to quote.'); return; }
     const cur = inIndia(b.country) ? 'INR' : designCur(); const r = pcRates(); const list = selectedDesigns();
-    const lines = list.map((d) => ({ desc: localTerms(pcDesc(d.inputs || {}), b.country), qty: 1, price: calcPrice({ ...(d.inputs || {}) }, r).fx[cur] || '', designId: d.id }));
+    const lines = list.map((d) => { const v = calcPrice({ ...(d.inputs || {}) }, r).fx[cur] || ''; return { desc: localTerms(pcDesc(d.inputs || {}), b.country), qty: 1, price: v, ...(v ? { list: v } : {}), designId: d.id }; });
     if (lines.some((l) => !l.price)) toast(`Some designs have no price in ${cur} yet: add today's rates in Prices.`);
     S.form = {}; S.quoteDraft = { businessId: b.id, currency: cur, incoterm: 'DAP', validUntil: addDays(todayStr(), 14), lines, shipping: '', notes: '', usdRate: fxUsd(cur) || '', landed: landedDefault(b) };
     openLayer({ kind: 'quote', businessId: b.id }); return;
@@ -7805,16 +8585,17 @@ function route() {
   let view = 'today', id = null;
   if (h.startsWith('city-')) { view = 'city'; id = h.slice(5); }
   else if (h.startsWith('trip-')) { view = 'trip'; id = h.slice(5); }
-  else if (['today', 'showrooms', 'cities', 'buyers', 'leads', 'meetings', 'calendar', 'reports', 'sequence', 'connections', 'orders', 'prices', 'trips', 'designs'].includes(h)) view = h;
+  else if (['today', 'showrooms', 'cities', 'buyers', 'leads', 'meetings', 'calendar', 'reports', 'sequence', 'connections', 'orders', 'prices', 'trips', 'designs', 'workshop'].includes(h)) view = h;
   if (view !== S.route.view || id !== S.route.id) { S.selection.clear(); S.confirmKey = ''; S.ui.menu = ''; if (view === 'city') S.filters.city.tab = null; if (view === 'leads') S.filters.leads.view = ''; }
   S.route = { view, id };
 }
 function subscribe() {
   const onErr = (e) => { if (e && e.code === 'revoked') S.mode = 'revoked'; toast(errorText(e)); schedule(); };
   const watch = (coll) => DB.collection(coll).onSnapshot((snap) => { S[coll] = new Map(snap.docs.map((d) => [d.id, { ...d.data(), id: d.id }])); if (coll in S.loaded) S.loaded[coll] = true; if (['research', 'places', 'businesses'].includes(coll)) queueResearch(); if (coll === 'businesses') queueTracks(); if (coll === 'prices') { S.pricesLoaded = true; queueAutoPublish(); } schedule(); }, onErr);
-  for (const coll of ['campaigns', 'businesses', 'quotes', 'samples', 'broadcasts', 'posts', 'orders', 'prices', 'trips', 'places', 'research', 'meetings', 'requests']) watch(coll);
+  for (const coll of ['campaigns', 'businesses', 'quotes', 'samples', 'broadcasts', 'posts', 'orders', 'prices', 'trips', 'places', 'research', 'meetings', 'requests', 'jobs', 'stones', 'cases', 'push']) watch(coll);
   DB.doc('config/settings').onSnapshot((snap) => { S.settingsDoc = snap.exists ? snap.data() : null; S.loaded.settings = true; queueTracks(); queueAutoPublish(); schedule(); }, onErr);
   DB.doc('config/suppression').onSnapshot((snap) => { S.suppressDoc = snap.exists ? snap.data() : null; schedule(); }, onErr);
+  DB.doc('config/exclusive').onSnapshot((snap) => { S.exclusiveDoc = snap.exists ? snap.data() : null; schedule(); }, onErr);
   if (S.device) {
     // replies a background Claude check copied from Gmail, and the addresses it should look for
     DB.collection('inbox').onSnapshot((snap) => { S.inbox = new Map(snap.docs.map((d) => [d.id, { ...d.data(), id: d.id }])); queueInbox(); schedule(); }, onErr);
@@ -7858,5 +8639,6 @@ async function init() {
   });
 }
 window.__facet = { checkEmails, emailBad, emailCheckOf, domainTakesMail, launchItems, launchCard, ratesProposal, queueAutoPublish, newRequests, quoteFromRequest, shopFromRequest, landedOf, landedLines, landedHtml, quoteText, quoteHtmlFile, publishCatalogue, catalogueDoc, catalogueLink, catalogueReady, sampleKit, sampleOffer, kitPriceIn, shopPrice, retailOf, claudeDraft, viewedDesigns, ingestThreads, processInbox, S, Data, resumeFind, quickShops, locateCity, overpass, requestResearch, emailText, fill, checkTracking, trackingOn, exportPdf, exportOf, ciNumber, makeExportPapers, focusNow, setFocus, startCampaign, campaignPlan, shopState, onlineOf, moreOf, allShopsOf, designsPdf, photoBin, pdfDoc, bestForLetters, lettersPdf, postLines, trackedLink, opensOf, hotShops, logCall, afterScan, startCityResearch, remindersDue, myName, historyOf, similarShops, reorderGap, stepApplies, loadTeam, meetingsToday, render, placeKey, shopFrom, showroomReport, showroomQuery, findShowrooms, addShops, showroomsPdf, buyerIndex, buyerFor, MAPV, mergeShop, applyResearch, logReply, startSequence, markStep, todayData, settings, stepsFor, seqKindOf, localInfo, calcPrice, pcDesc, piPdf, piMail, amountWords, pdfWidth, pdfWrap, orderTotal, orderAdvance, orderPaid, orderTodo, nextPiNumber, finYear, fxUsd, autoSendable, gmailSync, gmailAuto, planStops, tripDay, postcodeOf, stripQuoted, guessTag, currencyFor, ratesCheckLine, fitScore, fitWhy, interestOf, followUpText, capOn, firstSentDay, warmupNote, sendingHealth, checkDomain, domainAuthOk, runDomainCheck, docLang, isQuebec, designLang, pcDescFr, fxFmtFr, readXlsx, designRowsFrom, readDesignFile, importDesigns, numFrom, metalFrom, colField, photoMatcher, addPhotosBulk, tidyPhoto, photoPair, lineWeights, originPdf, audienceList, driftOf, driftList, shopAnswers, salesDue, takeStock, giveStock, taxOf, taxInvoicePdf, nextTaxNo, gstinOk, gstFor, buyerStateOf, quoteGst, orderGst, orderTaxable, draftGst, soldByDesign, bestSellers, lineDesign, shopPage, customerPage, ensureShopPage, msgDefault, msgSubject, reorderText, salesText, shrinkVideo, recorderType, addVideo, saveMedia, addOrderFiles, orderFromQuote, repriceLines, savedRates, quoteGstFor, isVideoFile, noteMsg, setOrderStatus, convertMoney, openKitCredit, kitCreditFor, newOrderDraft, orderCredit, kitStats, kitAsked, certsText, newsPlan, newDesignsText, broadcastText, newSignups, signupToLead, signupLink, standSignPdf, postCaption, makePostImage, designOnline, postDoc, loadQr, saveOrderDraft };
+Object.assign(window.__facet, { pushIdOf, b64uBytes, bytesB64u, pushTest, alertsPanel, bookingLine, pageBookings, casesNew, caseItem, priceBreaks, breakPct, breakPrice, breaksText, qtyBreak, exclusives, exclusiveClash, tagsPdf, productSheet, xlsxBytes, zipStore, crc32, statementPdf, statementRows, gstFileBytes, gstMonthData, exportMoney, exportDue, addMonths, stoneRate, stoneLeft, stoneLabel, jobLossPct, jobLossG, jobsLate, lossAllowed, certPanel, taxInvoicePdf, fileSafe });
 init();
 })();
